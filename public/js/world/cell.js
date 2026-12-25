@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import { CELL } from '../core/geo.js';
+import { buildBuildings } from './buildings.js';
+import { buildRoads } from './roads.js';
+import { buildLanduse } from './landuse.js';
+import { buildTrees } from './trees.js';
+import { buildLamps } from './props.js';
+
+/**
+ * Собирает все меши одной клетки 1×1 км.
+ * @returns {{group: THREE.Group, colliders: Array, bridges: Array, segments: Array, dispose: Function}}
+ */
+export function buildCell(data, cx, cz, meta, opts) {
+  const group = new THREE.Group();
+  group.name = `cell ${cx}_${cz}`;
+  const ox = cx * CELL;
+  const oz = cz * CELL;
+  const colliders = [];
+  const geoms = [];
+  let bridges = [];
+  let segments = [];
+
+  if (data.l && data.l.length) {
+    const mesh = buildLanduse(data.l, ox, oz, meta.landuseKinds);
+    if (mesh) {
+      group.add(mesh);
+      geoms.push(mesh.geometry);
+    }
+  }
+
+  if (data.b && data.b.length) {
+    const mesh = buildBuildings(data.b, ox, oz, meta.buildingKinds, colliders);
+    group.add(mesh);
+    geoms.push(mesh.geometry);
+  }
+
+  if (data.r && data.r.length) {
+    const res = buildRoads(data.r, ox, oz, data.names || []);
+    group.add(res.mesh);
+    geoms.push(res.mesh.geometry);
+    bridges = res.bridges;
+    segments = res.segments;
+
+    if (opts.lamps !== false) {
+      const lamps = buildLamps(data.r, ox, oz);
+      if (lamps) {
+        group.add(lamps.poles, lamps.lamps);
+        group.userData.lampGlow = lamps.lamps;
+      }
+    }
+  }
+
+  if (data.l && data.l.length && opts.trees > 0) {
+    const trees = buildTrees(data.l, ox, oz, meta.landuseKinds, opts.trees / 100);
+    if (trees) {
+      group.add(trees.trunks, trees.crowns);
+    }
+  }
+
+  const dispose = () => {
+    for (const g of geoms) g.dispose();
+    group.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      if (o.geometry && !geoms.includes(o.geometry)) o.geometry.dispose();
+    });
+    group.clear();
+  };
+
+  return { group, colliders, bridges, segments, dispose };
+}

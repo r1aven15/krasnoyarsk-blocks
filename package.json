@@ -1,0 +1,16 @@
+{
+  "name": "krasnoyarsk-blocks",
+  "version": "1.0.0",
+  "description": "Кубический Красноярск — пиксельный город 1:1 на данных OpenStreetMap",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "fetch-osm": "python3 tools/fetch_osm.py",
+    "build-data": "python3 tools/build_city_data.py"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "three": "^0.169.0"
+  }
+}

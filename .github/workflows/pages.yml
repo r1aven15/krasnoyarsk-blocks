@@ -1,0 +1,41 @@
+name: Публикация на GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Собрать статическую версию
+        run: |
+          mkdir -p dist/data
+          cp -r public/. dist/
+          cp -r data/. dist/data/
+          # на статике всё упаковано: клиент распаковывает сам
+          gzip -9 dist/data/meta.json dist/data/landmarks.json
+          printf '{"packed":true}' > dist/data/manifest.json
+          touch dist/.nojekyll
+
+      - name: Опубликовать в ветку gh-pages
+        run: |
+          cd dist
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Публикация сайта"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

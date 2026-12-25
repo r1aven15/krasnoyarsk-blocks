@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""OSM (Красноярск) -> игровые данные.
+
+Вход:  data/raw/chunk_*.json  (Overpass, out geom)
+Выход: data/meta.json
+       data/cells/<cx>_<cz>.json.gz   (здания, дороги, землепользование, POI)
+       data/water.json.gz             (полигоны воды, глобально)
+       data/landmarks.json            (ориентиры, районы, подписи)
+       data/map.png                   (обзорная карта города)
+"""
+from __future__ import annotations
+
+import glob
+import gzip
+import json
+import math
+import os
+import sys
+from collections import defaultdict
+
+from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
+from shapely.ops import linemerge, polygonize, unary_union
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+RAW = os.path.join(ROOT, "data", "raw")
+OUT = os.path.join(ROOT, "data")
+CELL = 1000.0
+ORIGIN_LAT, ORIGIN_LON = 56.010, 92.870
+R_EARTH = 6378137.0
+
+_COS_LAT = math.cos(math.radians(ORIGIN_LAT))
+
+
+def project(lat: float, lon: float) -> tuple[float, float]:
+    """Локальная равнопромежуточная проекция: истинные метры от центра города."""
+    x = math.radians(lon - ORIGIN_LON) * R_EARTH * _COS_LAT
+    z = -math.radians(lat - ORIGIN_LAT) * R_EARTH
+    return x, z
+
+
+# ---------------------------------------------------------------- классификация
+ROAD_CLASSES = {
+    "motorway": (22, "highway"), "motorway_link": (11, "highway"),
+    "trunk": (20, "highway"), "trunk_link": (10, "highway"),
+    "primary": (17, "highway"), "primary_link": (9, "highway"),
+    "secondary": (15, "highway"), "secondary_link": (8, "highway"),
+    "tertiary": (12, "highway"), "tertiary_link": (7, "highway"),
+    "unclassified": (9, "street"), "residential": (9, "street"),
+    "living_street": (7, "street"), "road": (8, "street"),
+    "service": (5, "service"), "track": (3, "dirt"),
+    "pedestrian": (8, "pedestrian"), "footway": (3, "foot"),
+    "path": (2.5, "foot"), "steps": (3, "steps"), "corridor": (2.5, "foot"),
+    "cycleway": (2.5, "foot"), "bridleway": (2, "foot"),
+    "construction": (6, "service"),
+}
+SKIP_ROADS = {"proposed", "raceway", "bus_guideway", "platform", "elevator", "escape"}
+
+BUILDING_KINDS = [
+    "apartments", "house", "residential", "garage", "garages", "industrial",
+    "warehouse", "retail", "commercial", "office", "school", "university",
+    "hospital", "church", "civic", "sport", "roof", "shed", "yes",
+]
+BUILDING_DEFAULT_H = {
+    "apartments": 16, "house": 7, "residential": 12, "garage": 3, "garages": 3,
+    "industrial": 9, "warehouse": 8, "retail": 7, "commercial": 12, "office": 16,
+    "school": 10, "university": 14, "hospital": 14, "church": 14, "civic": 12,
+    "sport": 12, "roof": 3, "shed": 3, "yes": 9,
+}
+BUILDING_KIND_MAP = {
+    "apartments": "apartments", "house": "house", "detached": "house", "semidetached_house": "house",
+    "terrace": "house", "bungalow": "house", "hut": "shed", "cabin": "house", "farm": "house",
+    "residential": "residential", "dormitory": "residential",
+    "garage": "garage", "garages": "garages", "carport": "garages",
+    "industrial": "industrial", "factory": "industrial", "manufacture": "industrial",
+    "warehouse": "warehouse", "storage_tank": "industrial",
+    "retail": "retail", "kiosk": "retail", "supermarket": "retail", "mall": "retail",
+    "commercial": "commercial", "office": "office",
+    "school": "school", "kindergarten": "school", "college": "university", "university": "university",
+    "hospital": "hospital", "clinic": "hospital",
+    "church": "church", "cathedral": "church", "chapel": "church", "mosque": "church", "temple": "church",
+    "civic": "civic", "public": "civic", "government": "civic", "train_station": "civic",
+    "transportation": "civic", "stadium": "sport", "sports_hall": "sport", "pavilion": "sport",
+    "roof": "roof", "shed": "shed", "hanger": "warehouse", "barn": "shed", "greenhouse": "shed",
+    "yes": "yes", "construction": "yes", "service": "yes",
+}
+
+LANDUSE_KINDS = [
+    "forest", "scrub", "park", "grass", "sport", "industrial", "parking",
+    "cemetery", "barren", "sand", "rock", "wetland", "campus", "runway", "playground",
+    "residential", "commercial", "railway",
+]
+
+POI_KINDS = ["church", "stadium", "theatre", "museum", "university", "townhall",
+             "tower", "historic", "attraction", "viewpoint", "hospital", "mall", "station", "rock"]
+
+# ориентиры, которые нельзя потерять, даже если их нет в OSM-выборке
+EXTRA_LANDMARKS = [
+    ("Красноярская ГЭС", "tower", 55.9333, 92.7500, 120),
+    ("Скалы Столбы", "rock", 55.9480, 92.7050, 90),
+    ("Бобровый лог", "attraction", 55.9400, 92.7900, 40),
+    ("Николаевская сопка", "viewpoint", 56.0320, 92.8600, 20),
+    ("Караульная гора", "viewpoint", 56.0146, 92.8732, 20),
+]
+
+
+def num(value, default=0.0):
+    try:
+        return float(str(value).replace(",", ".").split()[0])
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def building_height(tags: dict, kind: str) -> float:
+    h = 0.0
+    if "height" in tags:
+        h = num(tags["height"], 0)
+    if h <= 0 and "building:height" in tags:
+        h = num(tags["building:height"], 0)
+    if h <= 0 and "building:levels" in tags:
+        h = num(tags["building:levels"], 0) * 3.3 + 1.2
+    if h <= 0 and "levels" in tags:
+        h = num(tags["levels"], 0) * 3.3 + 1.2
+    if h <= 0:
+        h = BUILDING_DEFAULT_H.get(kind, 9)
+    return max(2.5, min(h, 260.0))
+
+
+def classify_landuse(tags: dict) -> str | None:
+    nat, lu, le, am, aero = (tags.get("natural"), tags.get("landuse"),
+                             tags.get("leisure"), tags.get("amenity"), tags.get("aeroway"))
+    if nat in ("wood",) or lu == "forest":
+        return "forest"
+    if nat in ("scrub", "heath"):
+        return "scrub"
+    if nat in ("beach", "sand"):
+        return "sand"
+    if nat in ("bare_rock", "scree", "cliff"):
+        return "rock"
+    if nat == "wetland":
+        return "wetland"
+    if le in ("park", "nature_reserve", "common", "garden", "dog_park"):
+        return "park"
+    if le in ("pitch", "stadium", "sports_centre", "golf_course"):
+        return "sport"
+    if le == "playground":
+        return "playground"
+    if lu in ("grass", "meadow", "village_green", "recreation_ground", "greenfield"):
+        return "grass"
+    if lu == "residential":
+        return "residential"
+    if lu in ("commercial", "retail"):
+        return "commercial"
+    if lu == "railway":
+        return "railway"
+    if lu in ("industrial", "military", "port"):
+        return "industrial"
+    if lu in ("cemetery",) or am == "grave_yard":
+        return "cemetery"
+    if lu in ("quarry", "landfill", "brownfield", "construction"):
+        return "barren"
+    if am == "parking":
+        return "parking"
+    if am in ("school", "university", "college", "hospital"):
+        return "campus"
+    if aero in ("runway", "taxiway", "apron"):
+        return "runway"
+    return None
+
+
+def classify_poi(tags: dict) -> str | None:
+    am, to, hi, mm, le = (tags.get("amenity"), tags.get("tourism"), tags.get("historic"),
+                          tags.get("man_made"), tags.get("leisure"))
+    if am == "place_of_worship":
+        return "church"
+    if le == "stadium" or am == "stadium":
+        return "stadium"
+    if am == "theatre":
+        return "theatre"
+    if am == "cinema":
+        return "theatre"
+    if to == "museum":
+        return "museum"
+    if am in ("university", "college"):
+        return "university"
+    if am == "townhall":
+        return "townhall"
+    if mm in ("tower", "mast", "water_tower", "chimney"):
+        return "tower"
+    if hi:
+        return "historic"
+    if to in ("attraction", "artwork"):
+        return "attraction"
+    if to == "viewpoint":
+        return "viewpoint"
+    if am == "hospital":
+        return "hospital"
+    if am in ("bus_station", "ferry_terminal") or tags.get("railway") == "station":
+        return "station"
+    return None
+
+
+# ---------------------------------------------------------------- сборка воды
+def ring_lines(members):
+    lines = []
+    for m in members:
+        if m.get("type") != "way":
+            continue
+        geom = m.get("geometry") or []
+        if len(geom) < 2:
+            continue
+        coords = [project(p["lat"], p["lon"]) for p in geom]
+        lines.append((m.get("role", "outer"), LineString(coords)))
+    return lines
+
+
+def assemble_water_relation(members):
+    outer = [ln for role, ln in ring_lines(members) if role != "inner"]
+    inner = [ln for role, ln in ring_lines(members) if role == "inner"]
+    if not outer:
+        return []
+    try:
+        merged = linemerge(outer) if len(outer) > 1 else outer
+        if isinstance(merged, LineString):
+            merged = MultiLineString([merged])
+        polys = [p for p in polygonize(merged) if p.area > 200]
+    except Exception:  # noqa: BLE001
+        return []
+    if not polys:
+        return []
+    total = unary_union(polys)
+    if inner:
+        try:
+            total = total.difference(unary_union([p for p in polygonize(unary_union(inner))]))
+        except Exception:  # noqa: BLE001
+            pass
+    return explode_polygons(total)
+
+
+def explode_polygons(geom):
+    if geom.is_empty:
+        return []
+    if geom.geom_type == "Polygon":
+        return [geom]
+    if geom.geom_type == "MultiPolygon":
+        return list(geom.geoms)
+    if geom.geom_type == "GeometryCollection":
+        out = []
+        for g in geom.geoms:
+            out.extend(explode_polygons(g))
+        return out
+    return []
+
+
+def load_osm():
+    seen = set()
+    elements = []
+    files = sorted(glob.glob(os.path.join(RAW, "chunk_*.json")))
+    if not files:
+        raise SystemExit("нет data/raw — сначала запусти tools/fetch_osm.py")
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for el in data.get("elements", []):
+            key = (el["type"], el["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            elements.append(el)
+    return elements
+
+
+def main():
+    elements = load_osm()
+    os.makedirs(os.path.join(OUT, "cells"), exist_ok=True)
+
+    buildings = []          # (polygon, height, kind, seed)
+    roads = []              # (linestring, cls, flags, name)
+    landuse = []            # (polygon, kind)
+    water_polys = []        # polygons
+    water_lines = []        # (linestring, width)
+    pois = []               # (x, z, kind, name, height)
+    districts = []          # (x, z, name, kind)
+
+    seed = 0
+    for el in elements:
+        tags = el.get("tags") or {}
+        if el["type"] == "way":
+            geom = el.get("geometry") or []
+            if len(geom) < 2:
+                continue
+            coords = [project(p["lat"], p["lon"]) for p in geom]
+            closed = len(coords) >= 4 and coords[0] == coords[-1]
+
+            if "building" in tags:
+                if not closed:
+                    continue
+                try:
+                    poly = Polygon(coords)
+                    if not poly.is_valid:
+                        poly = poly.buffer(0)
+                    if poly.is_empty or poly.area < 6:
+                        continue
+                    polys = explode_polygons(poly)
+                except Exception:  # noqa: BLE001
+                    continue
+                raw_kind = tags.get("building", "yes")
+                kind = BUILDING_KIND_MAP.get(raw_kind, "yes")
+                h = building_height(tags, kind)
+                seed += 1
+                for p in polys:
+                    buildings.append((p, h, kind, seed))
+                poi_kind = classify_poi(tags)
+                if poi_kind and tags.get("name"):
+                    c = polys[0].centroid
+                    pois.append((c.x, c.y, poi_kind, tags["name"], h))
+                continue
+
+            if "highway" in tags:
+                cls = tags["highway"]
+                if cls in SKIP_ROADS:
+                    continue
+                if tags.get("tunnel") in ("yes", "building_passage") or tags.get("covered") == "yes":
+                    continue
+                info = ROAD_CLASSES.get(cls)
+                if not info:
+                    continue
+                width, group = info
+                flags = 0
+                if tags.get("bridge") in ("yes", "viaduct", "movable"):
+                    flags |= 1
+                if tags.get("layer") and num(tags["layer"]) > 0:
+                    flags |= 1
+                roads.append((LineString(coords), group, flags, tags.get("name", ""), width))
+                continue
+
+            if "railway" in tags and tags.get("railway") in ("rail", "light_rail", "tram", "narrow_gauge"):
+                if tags.get("tunnel") == "yes":
+                    continue
+                roads.append((LineString(coords), "rail", 1 if tags.get("bridge") == "yes" else 0,
+                              tags.get("name", ""), 4.0))
+                continue
+
+            if "waterway" in tags:
+                kind = tags["waterway"]
+                w = {"river": 26, "canal": 14, "stream": 5, "ditch": 3, "drain": 3}.get(kind, 4)
+                water_lines.append((LineString(coords), w))
+                continue
+
+            if tags.get("natural") == "water" or tags.get("waterway") == "riverbank":
+                if closed:
+                    try:
+                        poly = Polygon(coords)
+                        if not poly.is_valid:
+                            poly = poly.buffer(0)
+                        water_polys.extend(explode_polygons(poly))
+                    except Exception:  # noqa: BLE001
+                        pass
+                continue
+
+            kind = classify_landuse(tags)
+            if kind and closed:
+                try:
+                    poly = Polygon(coords)
+                    if not poly.is_valid:
+                        poly = poly.buffer(0)
+                    if poly.area > 120:
+                        for p in explode_polygons(poly):
+                            landuse.append((p, kind))
+                except Exception:  # noqa: BLE001
+                    pass
+                continue
+
+            poi_kind = classify_poi(tags)
+            if poi_kind and tags.get("name"):
+                try:
+                    poly = Polygon(coords) if closed else None
+                    if poly and not poly.is_valid:
+                        poly = poly.buffer(0)
+                    centroid = poly.centroid if poly and not poly.is_empty else Point(coords[0])
+                except Exception:  # noqa: BLE001
+                    centroid = Point(coords[0])
+                height = 0
+                if poi_kind == "tower" and tags.get("height"):
+                    height = num(tags["height"], height)
+                pois.append((centroid.x, centroid.y, poi_kind, tags["name"], height))
+            continue
+
+        if el["type"] == "relation":
+            if tags.get("natural") == "water" or tags.get("waterway") == "riverbank":
+                water_polys.extend(assemble_water_relation(el.get("members") or []))
+            continue
+
+        if el["type"] == "node":
+            x, z = project(el["lat"], el["lon"])
+            if tags.get("place"):
+                districts.append((x, z, tags.get("name", ""), tags["place"]))
+            poi_kind = classify_poi(tags)
+            if poi_kind and tags.get("name"):
+                pois.append((x, z, poi_kind, tags["name"], 0))
+            if tags.get("shop") in ("mall", "department_store") and tags.get("name"):
+                pois.append((x, z, "mall", tags["name"], 0))
+
+    for name, kind, lat, lon, h in EXTRA_LANDMARKS:
+        x, z = project(lat, lon)
+        pois.append((x, z, kind, name, h))
+
+    # ---------------------------------------------------------------- клетки
+    cells = defaultdict(lambda: {"b": [], "r": [], "l": [], "w": [], "p": [], "names": []})
+    name_index = {}
+
+    def cell_of(x, z):
+        return int(math.floor(x / CELL)), int(math.floor(z / CELL))
+
+    def local(x, z, cx, cz):
+        return round(x - cx * CELL, 1), round(z - cz * CELL, 1)
+
+    def dm(v):
+        return int(round(v * 10))
+
+    def name_id(cell_key, cell, name):
+        if not name:
+            return -1
+        key = (cell_key, name)
+        if key in name_index:
+            return name_index[key]
+        cell["names"].append(name)
+        name_index[key] = len(cell["names"]) - 1
+        return name_index[key]
+
+    for poly, h, kind, sd in buildings:
+        cx, cz = cell_of(poly.centroid.x, poly.centroid.y)
+        cell = cells[(cx, cz)]
+        ring = list(poly.exterior.coords)[:-1]
+        if len(ring) < 3:
+            continue
+        flat = []
+        for x, z in ring:
+            lx, lz = local(x, z, cx, cz)
+            flat.extend((dm(lx), dm(lz)))
+        cell["b"].append([flat, dm(h), BUILDING_KINDS.index(kind), sd % 997])
+
+    for line, group, flags, name, width in roads:
+        minx, minz, maxx, maxz = line.bounds
+        c0, r0 = cell_of(minx, minz)
+        c1, r1 = cell_of(maxx, maxz)
+        for cx in range(c0, c1 + 1):
+            for cz in range(r0, r1 + 1):
+                bx = box(cx * CELL, cz * CELL, (cx + 1) * CELL, (cz + 1) * CELL)
+                if not line.intersects(bx):
+                    continue
+                part = line.intersection(bx)
+                for seg in getattr(part, "geoms", [part]):
+                    if seg.is_empty or seg.geom_type != "LineString" or len(seg.coords) < 2:
+                        continue
+                    cell = cells[(cx, cz)]
+                    flat = []
+                    for x, z in seg.coords:
+                        lx, lz = local(x, z, cx, cz)
+                        flat.extend((dm(lx), dm(lz)))
+                    cell["r"].append([flat, group, flags, name_id((cx, cz), cell, name), int(width * 10)])
+
+    for poly, kind in landuse:
+        minx, minz, maxx, maxz = poly.bounds
+        c0, r0 = cell_of(minx, minz)
+        c1, r1 = cell_of(maxx, maxz)
+        for cx in range(c0, c1 + 1):
+            for cz in range(r0, r1 + 1):
+                bx = box(cx * CELL, cz * CELL, (cx + 1) * CELL, (cz + 1) * CELL)
+                if not poly.intersects(bx):
+                    continue
+                try:
+                    part = poly.intersection(bx)
+                except Exception:  # noqa: BLE001
+                    continue
+                for p in explode_polygons(part):
+                    if p.area < 60:
+                        continue
+                    cell = cells[(cx, cz)]
+                    ring = list(p.exterior.coords)[:-1]
+                    flat = []
+                    for x, z in ring:
+                        lx, lz = local(x, z, cx, cz)
+                        flat.extend((dm(lx), dm(lz)))
+                    if len(flat) >= 6:
+                        cell["l"].append([flat, LANDUSE_KINDS.index(kind)])
+
+    for line, width in water_lines:
+        minx, minz, maxx, maxz = line.bounds
+        c0, r0 = cell_of(minx, minz)
+        c1, r1 = cell_of(maxx, maxz)
+        for cx in range(c0, c1 + 1):
+            for cz in range(r0, r1 + 1):
+                bx = box(cx * CELL, cz * CELL, (cx + 1) * CELL, (cz + 1) * CELL)
+                if not line.intersects(bx):
+                    continue
+                part = line.intersection(bx)
+                for seg in getattr(part, "geoms", [part]):
+                    if seg.is_empty or seg.geom_type != "LineString":
+                        continue
+                    cell = cells[(cx, cz)]
+                    flat = []
+                    for x, z in seg.coords:
+                        lx, lz = local(x, z, cx, cz)
+                        flat.extend((dm(lx), dm(lz)))
+                    cell["w"].append([flat, int(width * 10)])
+
+    for x, z, kind, name, h in pois:
+        cx, cz = cell_of(x, z)
+        cell = cells[(cx, cz)]
+        lx, lz = local(x, z, cx, cz)
+        cell["p"].append([dm(lx), dm(lz), POI_KINDS.index(kind), name_id((cx, cz), cell, name), int(h)])
+
+    # ---------------------------------------------------------------- запись
+    written = 0
+    for (cx, cz), cell in cells.items():
+        if not (cell["b"] or cell["r"] or cell["l"] or cell["p"]):
+            continue
+        path = os.path.join(OUT, "cells", f"{cx}_{cz}.json.gz")
+        with gzip.open(path, "wt", encoding="utf-8") as f:
+            json.dump(cell, f, ensure_ascii=False, separators=(",", ":"))
+        written += 1
+
+    water = []
+    for p in water_polys:
+        ring = [[round(x, 1), round(z, 1)] for x, z in p.exterior.coords[:-1]]
+        holes = [[[round(x, 1), round(z, 1)] for x, z in h.coords[:-1]] for h in p.interiors]
+        if len(ring) >= 3:
+            water.append([ring, holes])
+    with gzip.open(os.path.join(OUT, "water.json.gz"), "wt", encoding="utf-8") as f:
+        json.dump({"polys": water}, f, separators=(",", ":"))
+
+    landmarks = [{"n": n, "k": k, "x": round(x, 1), "z": round(z, 1), "h": round(h, 1)}
+                 for x, z, k, n, h in pois]
+    with open(os.path.join(OUT, "landmarks.json"), "w", encoding="utf-8") as f:
+        json.dump({"poi": landmarks,
+                   "districts": [{"n": n, "k": k, "x": round(x, 1), "z": round(z, 1)}
+                                 for x, z, n, k in districts]}, f, ensure_ascii=False)
+
+    meta = {
+        "origin": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
+        "cell": CELL,
+        "cells": sorted([list(k) for k in cells.keys()]),
+        "buildingKinds": BUILDING_KINDS,
+        "landuseKinds": LANDUSE_KINDS,
+        "roadClasses": sorted({g for _, g, _, _, _ in roads}),
+        "poiKinds": POI_KINDS,
+        "stats": {"buildings": len(buildings), "roads": len(roads), "landuse": len(landuse),
+                  "waterPolys": len(water_polys), "pois": len(pois), "cells": written},
+    }
+    with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+
+    print(json.dumps(meta["stats"], ensure_ascii=False))
+    make_map_png(buildings, roads, landuse, water_polys, meta)
+
+
+def make_map_png(buildings, roads, landuse, water_polys, meta):
+    from PIL import Image, ImageDraw
+
+    xs, zs = [], []
+    for poly, _, _, _ in buildings:
+        b = poly.bounds
+        xs += [b[0], b[2]]
+        zs += [b[1], b[3]]
+    minx, maxx = min(xs) - 300, max(xs) + 300
+    minz, maxz = min(zs) - 300, max(zs) + 300
+    scale = 12.0  # метров на пиксель
+    img_w = int((maxx - minx) / scale)
+    img_h = int((maxz - minz) / scale)
+    img = Image.new("RGB", (img_w, img_h), (26, 32, 30))
+    draw = ImageDraw.Draw(img)
+
+    def to_px(x, z):
+        return ((x - minx) / scale, (z - minz) / scale)
+
+    colors = {"forest": (26, 44, 33), "scrub": (32, 48, 34), "park": (30, 56, 38),
+              "grass": (33, 50, 36), "sport": (44, 60, 40), "industrial": (38, 38, 38),
+              "parking": (44, 44, 44), "cemetery": (34, 44, 36), "barren": (48, 44, 38),
+              "sand": (60, 56, 42), "rock": (44, 42, 40), "wetland": (28, 44, 40),
+              "campus": (40, 48, 40), "runway": (46, 46, 48), "playground": (38, 54, 40)}
+    for poly, kind in landuse:
+        pts = [to_px(x, z) for x, z in poly.exterior.coords]
+        if len(pts) >= 3:
+            draw.polygon(pts, fill=colors.get(kind, (34, 44, 36)))
+
+    for p in water_polys:
+        pts = [to_px(x, z) for x, z in p.exterior.coords]
+        if len(pts) >= 3:
+            draw.polygon(pts, fill=(18, 42, 62))
+
+    road_colors = {"highway": (86, 92, 100), "street": (62, 68, 76), "service": (52, 58, 64),
+                   "foot": (46, 52, 56), "pedestrian": (58, 64, 70), "steps": (46, 52, 56),
+                   "dirt": (60, 56, 46), "rail": (70, 62, 54)}
+    for line, group, flags, name, width in roads:
+        pts = [to_px(x, z) for x, z in line.coords]
+        if len(pts) < 2:
+            continue
+        wpx = max(1, int(width / scale))
+        draw.line(pts, fill=road_colors.get(group, (60, 66, 72)), width=wpx, joint="curve")
+
+    for poly, h, kind, sd in buildings:
+        pts = [to_px(x, z) for x, z in poly.exterior.coords]
+        if len(pts) >= 3:
+            shade = 46 + min(28, int(h * 0.7))
+            draw.polygon(pts, fill=(shade, shade + 6, shade + 12))
+
+    img.save(os.path.join(OUT, "map.png"), optimize=True)
+    meta["map"] = {"minX": minx, "minZ": minz, "maxX": maxx, "maxZ": maxz, "scale": scale,
+                   "w": img_w, "h": img_h}
+    with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    print("map.png", img_w, "x", img_h)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
