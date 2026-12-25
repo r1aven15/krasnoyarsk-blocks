@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { MeshBuilder, boxInto } from './gfx.js';
-import { makeFlatMaterial } from '../core/materials.js';
+import { makeFacadeMaterial } from '../core/materials.js';
 
-const BUILDING_MAT = makeFlatMaterial();
+const BUILDING_MAT = makeFacadeMaterial();
 
 /** Высота квантуется: кубический город строится блоками по 3 м. */
 const STEP = 3;
@@ -16,7 +16,8 @@ const PALETTE = {
   civic: [0xd6cdb8, 0xc9bfa6, 0xdfd8c6],
 };
 
-const ROOF = [0x6f6a63, 0x7d766c, 0x8b8378, 0x5f7a52, 0x76613f, 0x8a5348];
+const ROOF = [0x8a5348, 0x6f7a5e, 0x5f6b7a, 0x8a7f6a, 0x9a9285, 0x7a5a4a];
+const ROOF_BIG = [0x9a9285, 0x8b8378, 0x8a7f6a];
 
 const INDUSTRIAL_KINDS = new Set(['industrial', 'warehouse', 'garage', 'garages', 'shed', 'retail']);
 const CIVIC_KINDS = new Set(['church', 'civic', 'school', 'university', 'hospital']);
@@ -26,7 +27,7 @@ const roofColor = new THREE.Color();
 
 function pick(list, rnd) {
   bodyColor.setHex(list[Math.floor(rnd() * list.length) % list.length]);
-  bodyColor.multiplyScalar(0.9 + rnd() * 0.2);
+  bodyColor.multiplyScalar(0.86 + rnd() * 0.26);
   return bodyColor;
 }
 
@@ -34,7 +35,7 @@ function pick(list, rnd) {
 function bodyPalette(kind, height) {
   if (INDUSTRIAL_KINDS.has(kind)) return PALETTE.industrial;
   if (CIVIC_KINDS.has(kind)) return PALETTE.civic;
-  if (height >= 30) return PALETTE.glass;
+  if (height >= 40) return PALETTE.glass;
   if (height >= 12) return PALETTE.concrete;
   if (height >= 6) return PALETTE.sand;
   return PALETTE.house;
@@ -46,7 +47,7 @@ function bodyPalette(kind, height) {
  * по памяти и по кадрам, а силуэт получается воксельный.
  */
 export function buildBuildings(list, ox, oz, kinds, colliders) {
-  const mb = new MeshBuilder();
+  const mb = new MeshBuilder(true);
 
   for (let bi = 0; bi < list.length; bi++) {
     const entry = list[bi];
@@ -85,22 +86,38 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     const cz = (minz + maxz) / 2;
     const h = Math.max(STEP, Math.round(height / STEP) * STEP);
 
+    const info = [((entry[3] % 997) / 997) * 31.0, h];
     const body = pick(bodyPalette(kind, h), rnd);
-    boxInto(mb, cx, h / 2, cz, w, h, d, body);
+    boxInto(mb, cx, h / 2, cz, w, h, d, body, info);
 
-    roofColor.setHex(ROOF[Math.floor(rnd() * ROOF.length) % ROOF.length]);
+    // у больших плоских крыш (заводы, склады) серый цвет, иначе они читаются как провалы
+    const big = w * d > 700;
+    const roofList = big ? ROOF_BIG : ROOF;
+    roofColor.setHex(roofList[Math.floor(rnd() * roofList.length) % roofList.length]);
     roofColor.multiplyScalar(0.9 + rnd() * 0.2);
     const roofH = Math.max(0.6, Math.min(1.6, h * 0.08));
 
     // крыша-плита чуть меньше коробки: читается как отдельный блок
-    boxInto(mb, cx, h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor);
+    boxInto(mb, cx, h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
+
+    // небольшие дома получают скатную крышу ступеньками
+    if (h <= 12 && w <= 20 && d <= 20) {
+      let sw = w, sd = d, y = h + roofH;
+      for (let step = 0; step < 3; step++) {
+        sw *= 0.72;
+        sd *= 0.72;
+        if (sw < 1.2 || sd < 1.2) break;
+        boxInto(mb, cx, y + STEP * 0.5, cz, sw, STEP, sd, roofColor, info);
+        y += STEP;
+      }
+    }
 
     // высокие дома получают второй уступ — силуэт становится ступенчатым
     if (h >= 15 && w > 12 && d > 12) {
       const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
       const upper = body.clone().multiplyScalar(1.04);
-      boxInto(mb, cx, (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper);
-      boxInto(mb, cx, h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor);
+      boxInto(mb, cx, (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2]);
+      boxInto(mb, cx, h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor, info);
     }
 
     colliders.push({ ring, minx, maxx, minz, maxz, h });

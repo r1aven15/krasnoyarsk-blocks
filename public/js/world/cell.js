@@ -5,6 +5,8 @@ import { buildRoads } from './roads.js';
 import { buildLanduse } from './landuse.js';
 import { buildTrees } from './trees.js';
 import { buildLamps } from './props.js';
+import { buildYardProps } from './yards.js';
+import { buildParkedCars } from './cars.js';
 
 /**
  * Собирает все меши одной клетки 1×1 км.
@@ -47,6 +49,22 @@ export function buildCell(data, cx, cz, meta, opts) {
         group.add(lamps.poles, lamps.lamps);
         group.userData.lampGlow = lamps.lamps;
       }
+    }
+  }
+
+  if (data.l && data.l.length) {
+    const yards = buildYardProps(data.l, ox, oz, meta.landuseKinds);
+    if (yards) {
+      group.add(yards);
+      geoms.push(yards.geometry);
+    }
+  }
+
+  if (segments.length) {
+    const parked = buildParkedCars(segments);
+    if (parked) {
+      group.add(parked);
+      group.userData.parked = parked;
     }
   }
 

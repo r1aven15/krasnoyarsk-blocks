@@ -10,6 +10,9 @@ import { latLonToWorld, pointInRing } from './core/geo.js';
 import { env, sharedUniforms } from './core/materials.js';
 import { updateLamps } from './world/props.js';
 import { buildHorizon } from './world/horizon.js';
+import { Search } from './ui/search.js';
+import { computeRoute, makeRouteMesh } from './world/route.js';
+import { Traffic } from './world/cars.js';
 
 const errlog = document.getElementById('errlog');
 const origError = console.error.bind(console);
@@ -113,6 +116,19 @@ let mapView = null;
 let touch = null;
 let started = false;
 let showLabels = true;
+let search = null;
+let traffic = null;
+let routeMesh = null;
+let toastTimer = 0;
+
+function toast(text, ms = 2600) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  if (ms > 0) toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
+}
 
 // ------------------------------------------------------------------ загрузка
 async function boot() {
@@ -136,6 +152,18 @@ async function boot() {
     lmRes.districts,
     lmRes.poi,
   );
+
+  traffic = new Traffic(scene, IS_TOUCH ? 60 : 90);
+  search = new Search(world);
+  await search.load().catch(() => 0);
+  search.onPick = (item) => {
+    ui.hide('teleport');
+    teleport(item.x, item.z);
+    if (!started) { started = true; ui.enterGame(); player.enabled = true; }
+    player.lock();
+    search.clear();
+  };
+  search.onRoute = (item) => routeTo(item);
 
   ui.setProgress(0.99, 'готово');
   ui.ready({ cells: world.cells.size, buildings: world.stats.buildings });
@@ -238,7 +266,45 @@ function findFreeSpot(x, z) {
   return [x, z];
 }
 
+function clearRoute() {
+  if (!routeMesh) return;
+  scene.remove(routeMesh);
+  routeMesh.geometry.dispose();
+  routeMesh = null;
+}
+
+async function routeTo(item) {
+  if (!search) return;
+  toast('строю маршрут…', 0);
+  try {
+    const from = [player.pos.x, player.pos.z];
+    const res = await computeRoute(world, from, [item.x, item.z], (p) => {
+      toast(`строю маршрут… ${Math.round(p * 100)}%`, 0);
+    });
+    if (!res || !res.path || res.path.length < 2) {
+      const why = res && res.error ? ` (${res.error}${res.a != null ? `: ${res.a}/${res.b} м` : ''})` : '';
+      toast(`маршрут не найден${why}`, 4000);
+      console.warn('route failed', res);
+      return;
+    }
+    clearRoute();
+    routeMesh = makeRouteMesh(res.path);
+    scene.add(routeMesh);
+    const km = res.length / 1000;
+    const minutes = Math.max(1, Math.round(res.length / 80));
+    toast(`маршрут ${km < 1 ? `${Math.round(res.length)} м` : `${km.toFixed(1)} км`} · ${minutes} мин пешком`, 5200);
+    ui.hide('teleport');
+    search.clear();
+    if (!started) { started = true; ui.enterGame(); player.enabled = true; }
+    player.lock();
+  } catch (e) {
+    toast('не удалось построить маршрут', 2600);
+    console.warn('route', e);
+  }
+}
+
 function teleport(x, z) {
+  clearRoute();
   const [nx, nz] = findFreeSpot(x, z);
   player.setPosition(nx, nz, player.yaw);
   player.flying = false;
@@ -380,6 +446,7 @@ function frame(now) {
   horizon.position.set(camera.position.x, 0, camera.position.z);
   world.opts.radius = player.flying && player.pos.y > 30 ? Math.max(radiusBase, RADIUS_FLY) : radiusBase;
   world.update(player.pos, dt);
+  if (traffic && started) traffic.update(dt, world, camera.position.x, camera.position.z);
   world.landmarks.update(camera.position, showLabels && started);
 
   if (started && DEBUG && params.has('ref')) {

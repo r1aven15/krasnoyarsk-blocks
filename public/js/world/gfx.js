@@ -127,17 +127,17 @@ export function polygonInto(mb, ring, y, color, info, holes = null) {
   }
 }
 
-/** Прямоугольный параллелепипед. */
-export function boxInto(mb, cx, cy, cz, sx, sy, sz, color) {
+/** Прямоугольный параллелепипед. `info` — доп. атрибут (например [seed, height]). */
+export function boxInto(mb, cx, cy, cz, sx, sy, sz, color, info) {
   const x0 = cx - sx / 2, x1 = cx + sx / 2;
   const y0 = cy - sy / 2, y1 = cy + sy / 2;
   const z0 = cz - sz / 2, z1 = cz + sz / 2;
-  mb.quad(x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0, 1, 0, color);   // верх
-  mb.quad(x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0, -1, 0, color);  // низ
-  mb.quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, color);   // юг
-  mb.quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, color);  // север
-  mb.quad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, color);   // восток
-  mb.quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, color);  // запад
+  mb.quad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, color, info);   // верх
+  mb.quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, color, info);  // низ
+  mb.quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, color, info);   // юг
+  mb.quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, color, info);  // север
+  mb.quad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, color, info);   // восток
+  mb.quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, color, info);  // запад
 }
 
 export function mergeGeometries(geoms) {

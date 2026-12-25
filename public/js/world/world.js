@@ -42,6 +42,7 @@ export class World {
     const lm = await fetchJSON('data/landmarks.json');
     this.landmarks = new Landmarks(this.scene, lm, meta.poiKinds);
     this.districts = lm.districts;
+    this.poi = lm.poi || [];
     onProgress(0.65, 'ориентиры');
   }
 

@@ -180,6 +180,83 @@ export function makeFlatMaterial({ offset = 0 } = {}) {
   });
 }
 
+const BLOCK_VERT = /* glsl */`
+  attribute vec2 aInfo;
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying vec3 vCol;
+  varying vec2 vInfo;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vNrm = normalize(mat3(modelMatrix) * normal);
+    vCol = color;
+    vInfo = aInfo;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const BLOCK_FRAG = /* glsl */`
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying vec3 vCol;
+  varying vec2 vInfo;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 345.45));
+    p += dot(p, p + 34.345);
+    return fract(p.x * p.y);
+  }
+
+  void main() {
+    vec3 n = normalize(vNrm);
+    float H = max(vInfo.y, 1.0);
+    float seed = vInfo.x;
+    vec3 base = vCol;
+    vec3 emis = vec3(0.0);
+    float v = vWorld.y;
+
+    if (n.y > 0.5) {
+      // крыша: свой цвет уже задан, только приглушаем и чуть шумим
+      base *= 0.86 + 0.18 * hash21(floor(vWorld.xz * 0.5) + seed);
+    } else if (n.y < -0.5) {
+      base *= 0.6;
+    } else {
+      // окна: пиксельная сетка, края жёсткие — никакого мыла
+      float u = abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x;
+      vec2 g = vec2(u / 3.2, v / 3.0);
+      vec2 f = fract(g);
+      float win = step(0.24, f.x) * step(f.x, 0.78) * step(0.32, f.y) * step(f.y, 0.80);
+      win *= step(2.4, v) * step(v, H - 1.8);
+      base = mix(base, base * 0.20, win);
+      float lit = step(0.55, hash21(floor(g) + seed * 7.31));
+      vec3 lampCol = mix(vec3(1.0, 0.74, 0.36), vec3(1.0, 0.94, 0.78), hash21(floor(g) * 1.7 + seed));
+      emis += win * lit * uNight * lampCol * 2.2;
+    }
+
+    float ao = mix(0.55, 1.0, smoothstep(0.0, 6.0, v));
+    float ndl = max(dot(n, uSunDir), 0.0);
+    vec3 col = base * (ambientLight(n) * ao + uSunColor * (0.55 * ndl) * ao) + emis;
+
+    float d = length(vWorld - cameraPosition);
+    col = mix(col, uFogColor, fogAmount(d));
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Фасад кубического дома: чёткие пиксельные окна, свет в окнах ночью. */
+export function makeFacadeMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: BLOCK_VERT,
+    fragmentShader: `#define AMBIENT_K ${AMBIENT_K}\n${UNIFORMS_GLSL}\n${LIGHT}\n${FOG}\n${BLOCK_FRAG}`,
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
+}
+
 export function makeWaterMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
