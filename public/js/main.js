@@ -267,6 +267,7 @@ function findFreeSpot(x, z) {
 }
 
 function clearRoute() {
+  if (mapView) mapView.setRoute(null);
   if (!routeMesh) return;
   scene.remove(routeMesh);
   routeMesh.geometry.dispose();
@@ -290,6 +291,7 @@ async function routeTo(item) {
     clearRoute();
     routeMesh = makeRouteMesh(res.path);
     scene.add(routeMesh);
+    if (mapView) mapView.setRoute(res.path);
     const km = res.length / 1000;
     const minutes = Math.max(1, Math.round(res.length / 80));
     toast(`маршрут ${km < 1 ? `${Math.round(res.length)} м` : `${km.toFixed(1)} км`} · ${minutes} мин пешком`, 5200);

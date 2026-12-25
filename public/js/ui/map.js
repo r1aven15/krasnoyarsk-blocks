@@ -19,6 +19,36 @@ export class MapView {
     this.bigOy = 0;
   }
 
+  setRoute(path) {
+    this.route = path && path.length > 1 ? path : null;
+  }
+
+  _strokeRoute(ctx, toScreen) {
+    if (!this.route) return;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < this.route.length; i++) {
+      const [x, y] = toScreen(this.route[i][0], this.route[i][1]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(6, 20, 22, 0.75)';
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+    ctx.strokeStyle = '#33e0c6';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    const end = this.route[this.route.length - 1];
+    const [ex, ey] = toScreen(end[0], end[1]);
+    ctx.beginPath();
+    ctx.arc(ex, ey, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#33e0c6';
+    ctx.fill();
+    ctx.restore();
+  }
+
   _resizeMini() {
     const size = 220;
     this.mini.width = size * this.dpr;
@@ -56,6 +86,11 @@ export class MapView {
       ix - cropW / 2, iz - cropH / 2, cropW, cropH,
       -cropW / 2 * zoom, -cropH / 2 * zoom, cropW * zoom, cropH * zoom,
     );
+
+    this._strokeRoute(ctx, (x, z) => [
+      (x - player.pos.x) / this.map.scale * zoom,
+      (z - player.pos.z) / this.map.scale * zoom,
+    ]);
 
     // ориентиры
     for (const p of this.pois) {
@@ -126,6 +161,8 @@ export class MapView {
       ox + (x - this.map.minX) / this.map.scale * s,
       oy + (z - this.map.minZ) / this.map.scale * s,
     ];
+
+    this._strokeRoute(ctx, toScreen);
 
     // районы
     const fs = clamp(h / 620, 0.72, 1);
