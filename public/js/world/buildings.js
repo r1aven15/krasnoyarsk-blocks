@@ -3,6 +3,7 @@ import { MeshBuilder, boxInto } from './gfx.js';
 import { makeFacadeMaterial } from '../core/materials.js';
 import { heightAt } from '../core/terrain.js';
 import { CHAPEL } from './chapel.js';
+import { WHEEL } from './roev.js';
 
 const BUILDING_MAT = makeFacadeMaterial();
 
@@ -82,10 +83,11 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     }
     if (!isFinite(minx)) continue;
 
-    // пятно часовни на Покровской горе рисует chapel.js — коробка тут лишняя
+    // пятна рукотворных моделей (часовня, колесо обозрения) рисуют свои модули
     const ccx = (minx + maxx) / 2;
     const ccz = (minz + maxz) / 2;
     if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 12) continue;
+    if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
 
     const w = Math.max(2, maxx - minx);
     const d = Math.max(2, maxz - minz);
