@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heightAt } from '../core/terrain.js';
 import { mergeGeometries } from './gfx.js';
 
 const GOLD = 0xd9b45c;
@@ -66,7 +67,7 @@ export class Landmarks {
     };
 
     const add = (geo, mat, x, y, z) => {
-      geo.translate(x, y, z);
+      geo.translate(x, y + heightAt(x, z), z);
       geoms.push({ geo, mat });
     };
 

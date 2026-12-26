@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint } from './gfx.js';
 import { rng } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const LAMP_SPACING = 46;
 const LIGHT_GROUP = new Set(['highway', 'street']);
@@ -55,12 +56,13 @@ export function buildLamps(roads, ox, oz) {
   const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     const x = spots[i * 3], z = spots[i * 3 + 1], rot = spots[i * 3 + 2];
-    dummy.position.set(x, 0, z);
+    const gy = heightAt(x, z) + 0.28;
+    dummy.position.set(x, gy, z);
     dummy.rotation.set(0, rot, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     poles.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(x, 8.42, z);
+    dummy.position.set(x, gy + 8.42, z);
     dummy.rotation.set(0, rot, 0);
     dummy.updateMatrix();
     lamps.setMatrixAt(i, dummy.matrix);

@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { MeshBuilder, stripInto, wallInto, boxInto } from './gfx.js';
 import { makeFlatMaterial } from '../core/materials.js';
 import { WATER_LEVEL } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const FLAT_MAT = makeFlatMaterial();
+// настил чуть выше травы: на склонах газон иначе местами перекрывает асфальт
+const ROAD_LIFT = 0.28;
 
 const ROAD_STYLE = {
   highway: { color: 0x3a3d42, y: 0.060, sidewalk: 4.5 },
@@ -47,6 +50,8 @@ function bridgeRing(pts, half) {
 
 export function buildRoads(list, ox, oz, names) {
   const mb = new MeshBuilder();
+  // мосты живут отдельным мешем: их настил держим на уровне берега, а не рельефа
+  const bm = new MeshBuilder();
   const bridges = [];
   const segments = [];
   const color = new THREE.Color();
@@ -64,11 +69,18 @@ export function buildRoads(list, ox, oz, names) {
     const half = Math.max(1.0, widthDm / 20);
     const isBridge = (flags & 1) !== 0;
 
+    // уровень настила моста — по самому высокому берегу
+    const base = isBridge
+      ? Math.max(heightAt(pts[0], pts[1]), heightAt(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]))
+      : 0;
+    const target = isBridge ? bm : mb;
+    const deck = isBridge ? base + style.y + ROAD_LIFT : style.y + ROAD_LIFT;
+
     if (style.sidewalk > 0) {
-      stripInto(mb, pts, half + style.sidewalk, style.y - 0.012, SIDEWALK);
+      stripInto(target, pts, half + style.sidewalk, deck - 0.012, SIDEWALK);
     }
     color.setHex(style.color);
-    stripInto(mb, pts, half, style.y, color);
+    stripInto(target, pts, half, deck, color);
 
     if (isBridge) {
       const rev = new Float64Array(n * 2);
@@ -76,8 +88,8 @@ export function buildRoads(list, ox, oz, names) {
         rev[i * 2] = pts[(n - 1 - i) * 2];
         rev[i * 2 + 1] = pts[(n - 1 - i) * 2 + 1];
       }
-      wallInto(mb, pts, half, style.y, style.y - 1.7, CONCRETE);
-      wallInto(mb, rev, half, style.y, style.y - 1.7, CONCRETE);
+      wallInto(bm, pts, half, deck, deck - 1.7, CONCRETE);
+      wallInto(bm, rev, half, deck, deck - 1.7, CONCRETE);
       for (let i = 0; i < n - 1; i++) {
         const ax = pts[i * 2], az = pts[i * 2 + 1];
         const bx = pts[i * 2 + 2], bz = pts[i * 2 + 3];
@@ -86,11 +98,11 @@ export function buildRoads(list, ox, oz, names) {
         const nx = -dz / len, nz = dx / len;
         for (const sgn of [1, -1]) {
           const offx = nx * half * sgn, offz = nz * half * sgn;
-          mb.quad(
-            ax + offx, style.y, az + offz,
-            bx + offx, style.y, bz + offz,
-            bx + offx, style.y + 1.05, bz + offz,
-            ax + offx, style.y + 1.05, az + offz,
+          bm.quad(
+            ax + offx, deck, az + offz,
+            bx + offx, deck, bz + offz,
+            bx + offx, deck + 1.05, bz + offz,
+            ax + offx, deck + 1.05, az + offz,
             -nx * sgn, 0, -nz * sgn, RAIL,
           );
         }
@@ -105,8 +117,9 @@ export function buildRoads(list, ox, oz, names) {
         if (acc > 34) {
           acc = 0;
           const px = (ax + bx) / 2, pz = (az + bz) / 2;
-          boxInto(mb, px, (WATER_LEVEL - 3 + style.y - 1.7) / 2, pz,
-            3.6, Math.max(1, style.y - 1.7 - (WATER_LEVEL - 3)), 3.6, CONCRETE);
+          const foot = base + WATER_LEVEL - 3;
+          boxInto(bm, px, (foot + deck - 1.7) / 2, pz,
+            3.6, Math.max(1, deck - 1.7 - foot), 3.6, CONCRETE);
         }
       }
       bridges.push(bridgeRing(pts, half + 2.5));
@@ -124,5 +137,7 @@ export function buildRoads(list, ox, oz, names) {
 
   const mesh = new THREE.Mesh(mb.geometry(), FLAT_MAT);
   mesh.name = 'roads';
-  return { mesh, bridges, segments };
+  const bridgeMesh = bm.empty ? null : new THREE.Mesh(bm.geometry(), FLAT_MAT);
+  if (bridgeMesh) bridgeMesh.name = 'bridges';
+  return { mesh, bridgeMesh, bridges, segments };
 }

@@ -4,6 +4,10 @@ import { makeFlatMaterial } from '../core/materials.js';
 
 const FLAT_MAT = makeFlatMaterial({ offset: 2 });
 
+// земля уже трава: жилые и коммерческие зоны не рисуем — их полигоны в OSM
+// накрывают улицы и на склонах перекрывают асфальт
+const SKIP = new Set(['residential', 'commercial', 'industrial']);
+
 const COLORS = {
   forest: [0x2c452c, 0.020],
   scrub: [0x3a5230, 0.021],
@@ -30,6 +34,7 @@ export function buildLanduse(list, ox, oz, kinds) {
   const color = new THREE.Color();
   for (const [flat, kindIdx] of list) {
     const kind = kinds[kindIdx];
+    if (SKIP.has(kind)) continue;
     const style = COLORS[kind];
     if (!style) continue;
     const n = flat.length / 2;

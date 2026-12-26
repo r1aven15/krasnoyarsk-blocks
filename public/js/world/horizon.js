@@ -40,8 +40,9 @@ function ridge(radius, baseH, amp, phase, color) {
 export function buildHorizon() {
   const group = new THREE.Group();
   group.name = 'horizon';
-  group.add(ridge(4200, 60, 300, 0.7, 0x4d5a49));
-  group.add(ridge(5600, 110, 420, 2.1, 0x5d6f77));
-  group.add(ridge(6800, 180, 520, 4.3, 0x7c8f9d));
+  // дальше дальнего рельефа (6 км): рельеф уже настоящий, кольца — только фон в дымке
+  group.add(ridge(6500, 60, 320, 0.7, 0x4d5a49));
+  group.add(ridge(7600, 120, 420, 2.1, 0x5d6f77));
+  group.add(ridge(8700, 190, 520, 4.3, 0x7c8f9d));
   return group;
 }

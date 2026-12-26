@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshBuilder, boxInto } from './gfx.js';
 import { makeFacadeMaterial } from '../core/materials.js';
+import { heightAt } from '../core/terrain.js';
 
 const BUILDING_MAT = makeFacadeMaterial();
 
@@ -86,9 +87,14 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     const cz = (minz + maxz) / 2;
     const h = Math.max(STEP, Math.round(height / STEP) * STEP);
 
-    const info = [((entry[3] % 997) / 997) * 31.0, h];
+    // дом стоит по средней высоте пятна, а вниз уходит цоколь на 3 м:
+    // на склоне не висит в воздухе и не тонет по окна
+    const ground = (heightAt(cx, cz) * 2 + heightAt(minx, minz) + heightAt(maxx, minz)
+      + heightAt(minx, maxz) + heightAt(maxx, maxz)) / 6;
+    const foot = ground - 3;
+    const info = [((entry[3] % 997) / 997) * 31.0, h, ground];
     const body = pick(bodyPalette(kind, h), rnd);
-    boxInto(mb, cx, h / 2, cz, w, h, d, body, info);
+    boxInto(mb, cx, (foot + ground + h) / 2, cz, w, h + 3, d, body, info);
 
     // у больших плоских крыш (заводы, склады) серый цвет, иначе они читаются как провалы
     const big = w * d > 700;
@@ -98,17 +104,19 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     const roofH = Math.max(0.6, Math.min(1.6, h * 0.08));
 
     // крыша-плита чуть меньше коробки: читается как отдельный блок
-    boxInto(mb, cx, h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
+    boxInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
 
     // небольшие дома получают скатную крышу ступеньками
     if (h <= 12 && w <= 20 && d <= 20) {
-      let sw = w, sd = d, y = h + roofH;
-      for (let step = 0; step < 3; step++) {
-        sw *= 0.72;
-        sd *= 0.72;
-        if (sw < 1.2 || sd < 1.2) break;
-        boxInto(mb, cx, y + STEP * 0.5, cz, sw, STEP, sd, roofColor, info);
-        y += STEP;
+      const stepH = Math.max(0.8, Math.min(1.6, h * 0.18));
+      const steps = h <= 6 ? 1 : 2;
+      let sw = w, sd = d, y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        sw *= 0.74;
+        sd *= 0.74;
+        if (sw < 1.6 || sd < 1.6) break;
+        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        y += stepH;
       }
     }
 
@@ -116,11 +124,11 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     if (h >= 15 && w > 12 && d > 12) {
       const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
       const upper = body.clone().multiplyScalar(1.04);
-      boxInto(mb, cx, (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2]);
-      boxInto(mb, cx, h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor, info);
+      boxInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2, ground]);
+      boxInto(mb, cx, ground + h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor, [info[0], h2, ground]);
     }
 
-    colliders.push({ ring, minx, maxx, minz, maxz, h });
+    colliders.push({ ring, minx, maxx, minz, maxz, h, ground });
   }
 
   const mesh = new THREE.Mesh(mb.geometry(), BUILDING_MAT);

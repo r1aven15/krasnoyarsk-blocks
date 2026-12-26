@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, paint } from './gfx.js';
 import { TREE_KINDS } from './landuse.js';
 import { pointInFlat, rng } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const SPACING = {
   forest: 13, park: 17, scrub: 12, grass: 27, campus: 32, sport: 45, cemetery: 24,
@@ -74,7 +75,7 @@ export function buildTrees(list, ox, oz, kinds, density = 1) {
     const x = spots[i * 4];
     const z = spots[i * 4 + 1];
     const s = spots[i * 4 + 2];
-    dummy.position.set(x, 0, z);
+    dummy.position.set(x, heightAt(x, z), z);
     dummy.rotation.y = (i * 1.7) % (Math.PI * 2);
     dummy.scale.set(s, s * (0.9 + ((i * 37) % 10) / 40), s);
     dummy.updateMatrix();

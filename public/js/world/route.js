@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MeshBuilder, stripInto } from './gfx.js';
+import { MeshBuilder, stripInto, displaceToTerrain } from './gfx.js';
 import { makeFlatMaterial } from '../core/materials.js';
 import { CELL, cellKey, cellOf } from '../core/geo.js';
 import { fetchJSON } from '../core/net.js';
@@ -264,7 +264,8 @@ export function makeRouteMesh(path) {
   const mb = new MeshBuilder();
   const color = new THREE.Color(0x33e0c6);
   stripInto(mb, pts, 1.6, 0.16, color);
-  const mesh = new THREE.Mesh(mb.geometry(), ROUTE_MAT);
+  const geo = displaceToTerrain(mb.geometry(), 0.16);
+  const mesh = new THREE.Mesh(geo, ROUTE_MAT);
   mesh.name = 'route';
   mesh.frustumCulled = false;
   return mesh;

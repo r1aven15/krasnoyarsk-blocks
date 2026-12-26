@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, pointInRing } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const EYE_STAND = 1.72;
 const EYE_CROUCH = 1.05;
@@ -94,7 +95,7 @@ export class Player {
   }
 
   setPosition(x, z, yaw = this.yaw) {
-    this.pos.set(x, EYE_STAND, z);
+    this.pos.set(x, heightAt(x, z) + EYE_STAND, z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
     this.pitch = 0;
@@ -110,7 +111,7 @@ export class Player {
   }
 
   _groundHeight() {
-    return 0;
+    return heightAt(this.pos.x, this.pos.z);
   }
 
   update(dt) {
@@ -146,7 +147,7 @@ export class Player {
       this.pos.addScaledVector(this.vel, dt);
       if (k.has('Space') || v.jump) this.pos.y += sp * dt;
       if (k.has('ControlLeft') || v.down) this.pos.y -= sp * dt;
-      this.pos.y = Math.max(this.pos.y, 1.0);
+      this.pos.y = Math.max(this.pos.y, heightAt(this.pos.x, this.pos.z) + 1.0);
       this.speed = this.vel.length();
       this._applyCamera(0);
       return;

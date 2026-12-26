@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBuilder, boxInto, polygonInto } from './gfx.js';
 import { makeFlatMaterial } from '../core/materials.js';
 import { pointInFlat, rng } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const YARD_MAT = makeFlatMaterial();
 
@@ -50,6 +51,7 @@ function carInto(mb, x, z, angle, color) {
  */
 export function buildYardProps(list, ox, oz, kinds) {
   const mb = new MeshBuilder();
+  const flatMb = new MeshBuilder();
   let budget = 420;
 
   for (const entry of list) {
@@ -67,15 +69,16 @@ export function buildYardProps(list, ox, oz, kinds) {
     const rnd = rng((Math.round(minx) * 73856093) ^ (Math.round(minz) * 19349663));
 
     if (kind === 'playground') {
-      polygonInto(mb, ring, 0.06, SAND);
+      polygonInto(flatMb, ring, 0.06, SAND);
       const n = Math.min(7, 2 + Math.floor(area / 120));
       for (let i = 0; i < n && budget > 0; i++) {
         const px = minx + 2 + rnd() * Math.max(1, w - 4);
         const pz = minz + 2 + rnd() * Math.max(1, d - 4);
         if (!pointInFlat(px, pz, flat, ox, oz)) continue;
         const c = new THREE.Color(FRAME[Math.floor(rnd() * FRAME.length)]);
-        boxInto(mb, px, 0.6, pz, 1.4, 1.2, 1.4, c);
-        boxInto(mb, px, 1.6, pz, 0.5, 1.0, 0.5, c);
+        const gy = heightAt(px, pz);
+        boxInto(mb, px, gy + 0.6, pz, 1.4, 1.2, 1.4, c);
+        boxInto(mb, px, gy + 1.6, pz, 0.5, 1.0, 0.5, c);
         budget--;
       }
     } else if (kind === 'parking') {
@@ -100,7 +103,7 @@ export function buildYardProps(list, ox, oz, kinds) {
         const pz = minz + 4 + rnd() * Math.max(1, d - 8);
         if (!pointInFlat(px, pz, flat, ox, oz)) continue;
         tmp.setHex(CONTAINER[Math.floor(rnd() * CONTAINER.length)]);
-        boxInto(mb, px, 1.3, pz, 6.0, 2.6, 2.5, tmp.clone());
+        boxInto(mb, px, heightAt(px, pz) + 1.3, pz, 6.0, 2.6, 2.5, tmp.clone());
         budget--;
       }
     } else {
@@ -110,15 +113,16 @@ export function buildYardProps(list, ox, oz, kinds) {
         const px = minx + 3 + rnd() * Math.max(1, w - 6);
         const pz = minz + 3 + rnd() * Math.max(1, d - 6);
         if (!pointInFlat(px, pz, flat, ox, oz)) continue;
-        boxInto(mb, px, 0.5, pz, 0.9, 1.0, 0.9, BIN);
-        boxInto(mb, px + 1.8, 0.25, pz, 1.8, 0.5, 0.6, new THREE.Color(0x6b5a45));
+        const gy = heightAt(px, pz);
+        boxInto(mb, px, gy + 0.5, pz, 0.9, 1.0, 0.9, BIN);
+        boxInto(mb, px + 1.8, gy + 0.25, pz, 1.8, 0.5, 0.6, new THREE.Color(0x6b5a45));
         budget--;
       }
     }
   }
 
-  if (mb.empty) return null;
-  const mesh = new THREE.Mesh(mb.geometry(), YARD_MAT);
-  mesh.name = 'yards';
-  return mesh;
+  return {
+    solid: mb.empty ? null : Object.assign(new THREE.Mesh(mb.geometry(), YARD_MAT), { name: 'yards' }),
+    flat: flatMb.empty ? null : Object.assign(new THREE.Mesh(flatMb.geometry(), YARD_MAT), { name: 'yards-flat' }),
+  };
 }

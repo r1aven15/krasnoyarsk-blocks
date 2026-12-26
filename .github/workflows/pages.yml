@@ -24,7 +24,7 @@ jobs:
           cp -r public/. dist/
           cp -r data/. dist/data/
           # на статике всё упаковано: клиент распаковывает сам
-          gzip -9 dist/data/meta.json dist/data/landmarks.json dist/data/streets.json
+          gzip -9 dist/data/meta.json dist/data/landmarks.json dist/data/streets.json dist/data/heightmap.json
           printf '{"packed":true}' > dist/data/manifest.json
           touch dist/.nojekyll
 

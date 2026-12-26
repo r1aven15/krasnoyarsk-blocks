@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint } from './gfx.js';
 import { rng } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const CAR_COLORS = [0xb8b8bc, 0x9aa1ad, 0x7a3f3a, 0x35506b, 0x2f4a38, 0xd8d8d0, 0x9c7a3f, 0x4a4a50, 0xa8b0b8];
 
@@ -45,7 +46,7 @@ export function buildParkedCars(segments) {
   const col = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const [x, z, a, ci] = spots[i];
-    dummy.position.set(x, 0.05, z);
+    dummy.position.set(x, heightAt(x, z) + 0.33, z);
     dummy.rotation.set(0, a, 0);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
@@ -125,7 +126,7 @@ export class Traffic {
       const x = car.x1 + (car.x2 - car.x1) * car.t;
       const z = car.z1 + (car.z2 - car.z1) * car.t;
       const a = Math.atan2((car.x2 - car.x1) * car.dir, (car.z2 - car.z1) * car.dir);
-      dummy.position.set(x, 0.05, z);
+      dummy.position.set(x, heightAt(x, z) + 0.33, z);
       dummy.rotation.set(0, a, 0);
       dummy.updateMatrix();
       this.mesh.setMatrixAt(n, dummy.matrix);

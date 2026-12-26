@@ -51,11 +51,11 @@ const LIGHT = /* glsl */`
 `;
 
 const BUILDING_VERT = /* glsl */`
-  attribute vec2 aInfo;
+  attribute vec3 aInfo;
   varying vec3 vWorld;
   varying vec3 vNrm;
   varying vec3 vCol;
-  varying vec2 vInfo;
+  varying vec3 vInfo;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorld = wp.xyz;
@@ -70,7 +70,7 @@ const BUILDING_FRAG = /* glsl */`
   varying vec3 vWorld;
   varying vec3 vNrm;
   varying vec3 vCol;
-  varying vec2 vInfo;
+  varying vec3 vInfo;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 345.45));
@@ -84,7 +84,7 @@ const BUILDING_FRAG = /* glsl */`
     float seed = vInfo.x;
     vec3 base = vCol;
     vec3 emis = vec3(0.0);
-    float v = vWorld.y;
+    float v = vWorld.y - vInfo.z;
     float detail = 1.0 - smoothstep(90.0, 320.0, length(vWorld - cameraPosition));
 
     if (n.y > 0.55) {
@@ -181,11 +181,11 @@ export function makeFlatMaterial({ offset = 0 } = {}) {
 }
 
 const BLOCK_VERT = /* glsl */`
-  attribute vec2 aInfo;
+  attribute vec3 aInfo;
   varying vec3 vWorld;
   varying vec3 vNrm;
   varying vec3 vCol;
-  varying vec2 vInfo;
+  varying vec3 vInfo;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorld = wp.xyz;
@@ -200,7 +200,7 @@ const BLOCK_FRAG = /* glsl */`
   varying vec3 vWorld;
   varying vec3 vNrm;
   varying vec3 vCol;
-  varying vec2 vInfo;
+  varying vec3 vInfo;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 345.45));
@@ -214,7 +214,7 @@ const BLOCK_FRAG = /* glsl */`
     float seed = vInfo.x;
     vec3 base = vCol;
     vec3 emis = vec3(0.0);
-    float v = vWorld.y;
+    float v = vWorld.y - vInfo.z;
 
     if (n.y > 0.5) {
       // крыша: свой цвет уже задан, только приглушаем и чуть шумим

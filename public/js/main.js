@@ -10,6 +10,7 @@ import { latLonToWorld, pointInRing } from './core/geo.js';
 import { env, sharedUniforms } from './core/materials.js';
 import { updateLamps } from './world/props.js';
 import { buildHorizon } from './world/horizon.js';
+import { loadTerrain, heightAt } from './core/terrain.js';
 import { Search } from './ui/search.js';
 import { computeRoute, makeRouteMesh } from './world/route.js';
 import { Traffic } from './world/cars.js';
@@ -38,52 +39,6 @@ scene.add(camera);
 
 const sky = new Sky(scene);
 
-function makeGroundTexture() {
-  // пиксельная трава: сетка 8×8 блоков по 10 м, без сглаживания
-  const blocks = 8;
-  const cell = 8;
-  const size = blocks * cell;
-  const cv = document.createElement('canvas');
-  cv.width = size;
-  cv.height = size;
-  const ctx = cv.getContext('2d');
-  const colors = ['#3f6b34', '#487439', '#3a6330', '#527f3d', '#456f36'];
-  let seed = 987654321;
-  const rnd = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let by = 0; by < blocks; by++) {
-    for (let bx = 0; bx < blocks; bx++) {
-      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)];
-      ctx.fillRect(bx * cell, by * cell, cell, cell);
-    }
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.repeat.set(875, 875);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-const groundMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff, map: makeGroundTexture() });
-// подложка уходит назад по глубине: иначе с высоты она перекрывает дороги и парки
-groundMaterial.polygonOffset = true;
-groundMaterial.polygonOffsetFactor = 4;
-groundMaterial.polygonOffsetUnits = 8;
-
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(70000, 70000).rotateX(-Math.PI / 2),
-  groundMaterial,
-);
-ground.position.y = -0.06;
-ground.name = 'ground';
-scene.add(ground);
-
 const horizon = buildHorizon();
 scene.add(horizon);
 
@@ -99,6 +54,7 @@ const world = new World(scene, {
 });
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
+if (DEBUG) window.__game = { scene, camera };
 const refBig = DEBUG ? new THREE.Mesh(new THREE.BoxGeometry(30, 30, 30), new THREE.MeshBasicMaterial({ color: 0xff2b2b })) : null;
 const refSmall = DEBUG ? new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshBasicMaterial({ color: 0x2bff5a })) : null;
 if (refBig) { refBig.position.set(0, 15, 0); scene.add(refBig); }
@@ -108,7 +64,7 @@ player.touchMode = IS_TOUCH;
 
 const [SPAWN_X, SPAWN_Z] = latLonToWorld(56.0136, 92.8724);
 player.setPosition(SPAWN_X, SPAWN_Z, -2.2);
-camera.position.set(SPAWN_X, 1.72, SPAWN_Z);
+camera.position.set(SPAWN_X, heightAt(SPAWN_X, SPAWN_Z) + 1.72, SPAWN_Z);
 camera.rotation.set(0, -2.2, 0, 'YXZ');
 
 const ui = new UI({ poiKinds: [], map: null, cells: [] });
@@ -132,7 +88,10 @@ function toast(text, ms = 2600) {
 
 // ------------------------------------------------------------------ загрузка
 async function boot() {
-  ui.setProgress(0.02, 'данные OpenStreetMap');
+  ui.setProgress(0.02, 'рельеф города');
+  await loadTerrain();
+  player.setPosition(SPAWN_X, SPAWN_Z, -2.2);
+  ui.setProgress(0.08, 'данные OpenStreetMap');
   await world.loadBase((p, text) => ui.setProgress(p, text));
 
   ui.setProgress(0.68, 'застройка центра');
@@ -445,7 +404,7 @@ function frame(now) {
   // небо и дальние сопки — фон, который едет за камерой: иначе на краю карты
   // камера выходит за их сферу и получается чёрное небо и «стена»
   sky.dome.position.set(camera.position.x, 0, camera.position.z);
-  horizon.position.set(camera.position.x, 0, camera.position.z);
+  horizon.position.set(camera.position.x, heightAt(camera.position.x, camera.position.z) - 120, camera.position.z);
   world.opts.radius = player.flying && player.pos.y > 30 ? Math.max(radiusBase, RADIUS_FLY) : radiusBase;
   world.update(player.pos, dt);
   if (traffic && started) traffic.update(dt, world, camera.position.x, camera.position.z);

@@ -4,6 +4,7 @@ import { fetchJSON } from '../core/net.js';
 import { buildCell } from './cell.js';
 import { buildWater } from './water.js';
 import { Landmarks } from './landmarks.js';
+import { FarTerrain } from './ground.js';
 
 function rectDist(px, pz, cx, cz) {
   const minx = cx * CELL, maxx = minx + CELL;
@@ -28,6 +29,7 @@ export class World {
     this.districts = [];
     this.stats = { loaded: 0, buildings: 0, tris: 0 };
     this._scanTimer = 0;
+    this.farGround = null;
   }
 
   async loadBase(onProgress = () => {}) {
@@ -39,6 +41,7 @@ export class World {
     this.water = buildWater(waterData);
     this.scene.add(this.water.group);
     onProgress(0.5, 'Енисей и набережные');
+    this.farGround = new FarTerrain(this.scene);
     const lm = await fetchJSON('data/landmarks.json');
     this.landmarks = new Landmarks(this.scene, lm, meta.poiKinds);
     this.districts = lm.districts;
@@ -129,9 +132,11 @@ export class World {
   }
 
   update(pos, dt) {
+    if (this.farGround) this.farGround.update(pos.x, pos.z);
     this._scanTimer += dt;
     if (this._scanTimer > 0.3) {
       this._scanTimer = 0;
+    this.farGround = null;
       this._scan(pos.x, pos.z);
     }
     this._pump();

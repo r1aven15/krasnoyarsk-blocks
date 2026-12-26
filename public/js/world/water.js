@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { MeshBuilder, polygonInto } from './gfx.js';
+import { MeshBuilder, polygonInto, displaceToTerrain } from './gfx.js';
 import { makeWaterMaterial } from '../core/materials.js';
 import { WATER_LEVEL } from '../core/geo.js';
+import { heightAt } from '../core/terrain.js';
 
 const WATER_MAT = makeWaterMaterial();
 const STONE = new THREE.Color(0x6d675c);
@@ -58,10 +59,13 @@ export function buildWater(data) {
   const group = new THREE.Group();
   const mesh = new THREE.Mesh(mb.geometry(), WATER_MAT);
   mesh.name = 'water';
+  // река лежит на рельефе: DEM даёт настоящую поверхность воды в каждой точке
+  displaceToTerrain(mesh.geometry, 0.12);
   group.add(mesh);
   const walls = new THREE.Mesh(wall.geometry(), WATER_MAT.clone());
   walls.material = new THREE.MeshLambertMaterial({ vertexColors: true });
   walls.name = 'embankment';
+  displaceToTerrain(walls.geometry, 0);
   group.add(walls);
 
   return { group, mask: new WaterMask(polys) };
