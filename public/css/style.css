@@ -346,6 +346,7 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   border: 1px solid rgba(150, 200, 230, 0.3);
   backdrop-filter: blur(8px);
 }
+.tc-btn svg { width: 18px; height: 18px; }
 .tc-btn small { font-size: 9px; opacity: 0.72; margin-top: 3px; }
 .tc-btn.big { width: 74px; height: 74px; font-size: 25px; }
 .tc-btn.small { width: 44px; height: 44px; font-size: 17px; border-radius: 13px; }
@@ -371,26 +372,43 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 
 #rotate {
   position: fixed;
-  left: 50%;
-  top: calc(12px + env(safe-area-inset-top));
-  transform: translateX(-50%);
-  z-index: 40;
+  inset: 0;
+  z-index: 70;
   display: none;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 7px 16px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
   text-align: center;
-  pointer-events: none;
-  background: rgba(10, 18, 24, 0.72);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(8px);
-  color: #dbe7ee;
-  font-size: 13px;
-  max-width: 86vw;
+  pointer-events: auto;
+  background: rgba(6, 12, 16, 0.9);
+  backdrop-filter: blur(6px);
+  color: #dcefeb;
 }
-#rotate small { color: var(--muted); font-size: 10px; }
+#rotate b { font-size: 19px; font-weight: 700; }
+#rotate span { font-size: 14px; color: #a9c6c0; max-width: 32ch; line-height: 1.45; }
+#rotate small { font-size: 12px; color: #7fa09a; margin-top: 4px; max-width: 32ch; line-height: 1.4; }
+#rotate .rot-icon {
+  width: 72px;
+  height: 72px;
+  border: 2px solid rgba(127, 212, 193, 0.55);
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  animation: rot-phone 2.4s ease-in-out infinite;
+}
+#rotate .rot-icon i {
+  width: 24px;
+  height: 42px;
+  border-radius: 6px;
+  background: rgba(127, 212, 193, 0.85);
+}
+#rotate.dismissed { display: none !important; }
+@keyframes rot-phone {
+  0%, 45% { transform: rotate(0deg); }
+  75%, 100% { transform: rotate(-90deg); }
+}
 
 @media (orientation: portrait) and (pointer: coarse) {
   body.playing #rotate { display: flex; }
@@ -426,8 +444,6 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 }
 
 @media (pointer: coarse) and (orientation: portrait) {
-  #rotate { font-size: 12px; padding: 5px 12px; max-width: 70vw; }
-  #rotate small { display: none; }
   .tc-top { top: calc(52px + env(safe-area-inset-top)); }
   .hud-tl { top: calc(104px + env(safe-area-inset-top)); }
   .hud-bl { top: calc(172px + env(safe-area-inset-top)); }
@@ -512,48 +528,8 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   white-space: nowrap;
 }
 
-/* --- телефон: подсказка о повороте и крупные кнопки в портрете --- */
-#rotate {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px;
-  text-align: center;
-  background: rgba(6, 12, 16, 0.92);
-  color: #dcefeb;
-  backdrop-filter: blur(6px);
-}
-#rotate.shown { display: flex; }
-#rotate b { font-size: 19px; font-weight: 700; }
-#rotate span { font-size: 14px; color: #a9c6c0; max-width: 30ch; line-height: 1.4; }
-#rotate small { font-size: 12px; color: #7fa09a; margin-top: 4px; }
-#rotate .rot-icon {
-  width: 74px;
-  height: 74px;
-  border: 2px solid rgba(127, 212, 193, 0.55);
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  animation: rot-phone 2.4s ease-in-out infinite;
-}
-#rotate .rot-icon i {
-  width: 26px;
-  height: 44px;
-  border-radius: 6px;
-  background: rgba(127, 212, 193, 0.8);
-}
-@keyframes rot-phone {
-  0%, 45% { transform: rotate(0deg); }
-  75%, 100% { transform: rotate(-90deg); }
-}
 @media (pointer: coarse) and (orientation: portrait) {
   .tc-btn { width: 62px; height: 62px; font-size: 21px; }
   .tc-btn.big { width: 74px; height: 74px; font-size: 27px; }
   .tc-actions { gap: 12px; }
-  .hud-card { font-size: 13px; }
 }
