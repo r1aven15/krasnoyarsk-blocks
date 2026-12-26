@@ -5,6 +5,9 @@ import { buildCell } from './cell.js';
 import { buildWater } from './water.js';
 import { Landmarks } from './landmarks.js';
 import { buildRoevRuchei } from './roev.js';
+import { buildBkz } from './bkz.js';
+import { buildBigBen } from './bigben.js';
+import { buildYarygin } from './yarygin.js';
 import { FarTerrain } from './ground.js';
 
 function rectDist(px, pz, cx, cz) {
@@ -46,6 +49,9 @@ export class World {
     const lm = await fetchJSON('data/landmarks.json');
     this.landmarks = new Landmarks(this.scene, lm, meta.poiKinds);
     this.scene.add(buildRoevRuchei());
+    this.scene.add(buildBkz());
+    this.scene.add(buildBigBen());
+    this.scene.add(buildYarygin());
     this.districts = lm.districts;
     this.poi = lm.poi || [];
     onProgress(0.65, 'ориентиры');

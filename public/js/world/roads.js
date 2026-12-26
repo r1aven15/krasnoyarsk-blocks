@@ -22,6 +22,55 @@ const ROAD_STYLE = {
 const SIDEWALK = new THREE.Color(0x76766e);
 const CONCRETE = new THREE.Color(0x8e8d86);
 const RAIL = new THREE.Color(0x9aa0a4);
+const ARCH = new THREE.Color(0x938f85);
+const ARCH_SHADE = new THREE.Color(0x7b776e);
+
+/**
+ * Арочный пролёт длинного моста: сплошная надсводная стенка между настилом и
+ * кривой свода плюс сам свод. Так Коммунальный мост получает свои шесть арок,
+ * а не плоскую плиту на сваях.
+ */
+function archSpan(target, ax, az, bx, bz, half, deck, springY, rise, samples = 12) {
+  const dx = bx - ax, dz = bz - az;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len, nz = dx / len;
+  const top = deck - 1.7;
+  const curve = (t) => springY + rise * Math.sin(Math.PI * t);
+  for (const sgn of [1, -1]) {
+    const ox = nx * half * sgn, oz = nz * half * sgn;
+    const inx = nx * sgn, inz = nz * sgn;
+    for (let i = 0; i < samples; i++) {
+      const t0 = i / samples, t1 = (i + 1) / samples;
+      const x0 = ax + dx * t0, z0 = az + dz * t0;
+      const x1 = ax + dx * t1, z1 = az + dz * t1;
+      const y0 = curve(t0), y1 = curve(t1);
+      // надсводная стенка
+      target.quad(
+        x0 + ox, y0, z0 + oz,
+        x1 + ox, y1, z1 + oz,
+        x1 + ox, top, z1 + oz,
+        x0 + ox, top, z0 + oz,
+        inx, 0, inz, ARCH,
+      );
+      // свод (внутренняя поверхность)
+      target.quad(
+        x0 - ox, y0, z0 - oz,
+        x1 - ox, y1, z1 - oz,
+        x1 + ox, y1, z1 + oz,
+        x0 + ox, y0, z0 + oz,
+        0, -1, 0, ARCH_SHADE,
+      );
+    }
+    // лобовая полоса по своду — чтобы кромка читалась на просвет
+    target.quad(
+      ax + ox, springY, az + oz,
+      bx + ox, springY, bz + oz,
+      bx + ox, springY + 0.5, bz + oz,
+      ax + ox, springY + 0.5, az + oz,
+      inx, 0, inz, ARCH_SHADE,
+    );
+  }
+}
 
 function bridgeRing(pts, half) {
   const n = pts.length / 2;
@@ -107,19 +156,89 @@ export function buildRoads(list, ox, oz, names) {
           );
         }
       }
-      // опоры
-      let acc = 0;
+      let total = 0;
       for (let i = 0; i < n - 1; i++) {
-        const ax = pts[i * 2], az = pts[i * 2 + 1];
-        const bx = pts[i * 2 + 2], bz = pts[i * 2 + 3];
-        const len = Math.hypot(bx - ax, bz - az);
-        acc += len;
-        if (acc > 34) {
-          acc = 0;
-          const px = (ax + bx) / 2, pz = (az + bz) / 2;
-          const foot = base + WATER_LEVEL - 3;
-          boxInto(bm, px, (foot + deck - 1.7) / 2, pz,
-            3.6, Math.max(1, deck - 1.7 - foot), 3.6, CONCRETE);
+        total += Math.hypot(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]);
+      }
+      const foot = base + WATER_LEVEL - 3;
+      if (total > 140) {
+        // длинный мост через большую воду: арочные пролёты на быках
+        const spans = Math.max(2, Math.round(total / 105));
+        // вода в городе лежит на рельефе, поэтому низ арки берём по низшей точке трассы
+        let waterY = Infinity;
+        for (let i = 0; i < n; i++) {
+          waterY = Math.min(waterY, heightAt(pts[i * 2], pts[i * 2 + 1]));
+        }
+        for (let i = 0; i < n - 1; i++) {
+          waterY = Math.min(waterY, heightAt(
+            (pts[i * 2] + pts[i * 2 + 2]) / 2,
+            (pts[i * 2 + 1] + pts[i * 2 + 3]) / 2,
+          ));
+        }
+        const spring = waterY + 1.6;
+        const rise = Math.min(9.5, Math.max(2.5, deck - 1.7 - spring - 0.8));
+        // точки деления на пролёты по накопленной длине
+        const cut = [0];
+        let run = 0;
+        const step = total / spans;
+        let next = step;
+        for (let i = 0; i < n - 1; i++) {
+          const seglen = Math.hypot(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]);
+          run += seglen;
+          if (run >= next && i < n - 2) {
+            cut.push(run);
+            next += step;
+          }
+        }
+        cut.push(total);
+        const pointAt = (dist) => {
+          let acc = 0;
+          for (let i = 0; i < n - 1; i++) {
+            const ax = pts[i * 2], az = pts[i * 2 + 1];
+            const bx = pts[i * 2 + 2], bz = pts[i * 2 + 3];
+            const seglen = Math.hypot(bx - ax, bz - az);
+            if (acc + seglen >= dist) {
+              const t = seglen ? (dist - acc) / seglen : 0;
+              return [ax + (bx - ax) * t, az + (bz - az) * t];
+            }
+            acc += seglen;
+          }
+          return [pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]];
+        };
+        for (let k = 0; k < cut.length - 1; k++) {
+          const [ax, az] = pointAt(cut[k]);
+          const [bx, bz] = pointAt(cut[k + 1]);
+          archSpan(bm, ax, az, bx, bz, half, deck, spring, rise);
+        }
+        for (let k = 0; k <= cut.length - 1; k++) {
+          const [px, pz] = pointAt(cut[k]);
+          const bottom = Math.min(foot, heightAt(px, pz) - 4);
+          boxInto(bm, px, (bottom + deck - 1.7) / 2, pz,
+            Math.max(5.5, half * 1.5), Math.max(1, deck - 1.7 - bottom), Math.max(6, half * 1.6), CONCRETE);
+        }
+        // откосы береговых устоев
+        for (const k of [0, cut.length - 1]) {
+          const [px, pz] = pointAt(cut[k]);
+          const bottom = heightAt(px, pz) - 3;
+          boxInto(bm, px, (bottom + deck - 1.7) / 2, pz,
+            Math.max(9, half * 2.4), Math.max(1, deck - 1.7 - bottom),
+            Math.max(10, half * 2.6), ARCH_SHADE);
+        }
+      } else {
+        // короткие мосты: обычные опоры через 34 м
+        let acc = 0;
+        for (let i = 0; i < n - 1; i++) {
+          const ax = pts[i * 2], az = pts[i * 2 + 1];
+          const bx = pts[i * 2 + 2], bz = pts[i * 2 + 3];
+          const len = Math.hypot(bx - ax, bz - az);
+          acc += len;
+          if (acc > 34) {
+            acc = 0;
+            const px = (ax + bx) / 2, pz = (az + bz) / 2;
+            const bottom = Math.min(foot, heightAt(px, pz) - 2);
+            boxInto(bm, px, (bottom + deck - 1.7) / 2, pz,
+              3.6, Math.max(1, deck - 1.7 - bottom), 3.6, CONCRETE);
+          }
         }
       }
       bridges.push(bridgeRing(pts, half + 2.5));

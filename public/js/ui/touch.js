@@ -1,7 +1,9 @@
 /**
  * Сенсорное управление: плавающий джойстик слева, обзор свайпом по экрану,
- * кнопки прыжка, бега, полёта и панелей справа.
+ * кнопки прыжка, бега, полёта, полного экрана и панелей справа.
  */
+
+import { goFullscreen } from './mobile.js';
 
 export function detectTouch() {
   const forced = new URLSearchParams(location.search).get('touch');
@@ -71,7 +73,8 @@ export class TouchControls {
     this.btnMenu = this._button('☰', '', 'menu', 'small');
     this.btnMap = this._button('▦', '', 'map', 'small');
     this.btnTeleport = this._button('⇱', '', 'teleport', 'small');
-    this.top.append(this.btnMenu, this.btnMap, this.btnTeleport);
+    this.btnFull = this._button('⛶', '', 'fullscreen', 'small');
+    this.top.append(this.btnMenu, this.btnMap, this.btnTeleport, this.btnFull);
 
     for (const btn of [this.btnRun, this.btnJump, this.btnFly, this.btnDown]) {
       this._bindHold(btn);
@@ -83,6 +86,11 @@ export class TouchControls {
         this.onAction(btn.dataset.action);
       });
     }
+    this.btnFull.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (this.blocked()) return;
+      goFullscreen();
+    });
   }
 
   _bindHold(btn) {

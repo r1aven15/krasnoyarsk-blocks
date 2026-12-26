@@ -4,6 +4,7 @@ import { Sky } from './world/sky.js';
 import { Player } from './player/player.js';
 import { UI } from './ui/hud.js';
 import { MapView } from './ui/map.js';
+import { setupMobile, goFullscreen, syncRotateHint } from './ui/mobile.js';
 import { TouchControls, detectTouch } from './ui/touch.js';
 import { fetchJSON } from './core/net.js';
 import { latLonToWorld, pointInRing } from './core/geo.js';
@@ -128,6 +129,7 @@ async function boot() {
   ui.ready({ cells: world.cells.size, buildings: world.stats.buildings });
   bindSliders();
   ui.el.enter.addEventListener('click', enter);
+  setupMobile();
   if (IS_TOUCH) {
     document.querySelector('.loader .hint')?.classList.add('hidden');
     touch = new TouchControls({ player, ui, canvas, onAction: touchAction });
@@ -161,6 +163,10 @@ function enter() {
   player.enabled = true;
   player.setPosition(player.pos.x, player.pos.z, player.yaw);
   player.lock();
+  if (IS_TOUCH) {
+    goFullscreen();
+    syncRotateHint();
+  }
 }
 
 function openMenu() {
