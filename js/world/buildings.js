@@ -1,0 +1,189 @@
+import * as THREE from 'three';
+import { MeshBuilder, boxInto } from './gfx.js';
+import { makeFacadeMaterial } from '../core/materials.js';
+import { heightAt } from '../core/terrain.js';
+import { CHAPEL } from './chapel.js';
+import { WHEEL } from './roev.js';
+import { BKZ } from './bkz.js';
+import { ARENA } from './yarygin.js';
+
+const BUILDING_MAT = makeFacadeMaterial();
+
+/** Высота квантуется: кубический город строится блоками по 3 м. */
+const STEP = 3;
+
+const PALETTE = {
+  house: [0xa9663f, 0x9b5a37, 0xb5764a, 0x8a5334, 0xc08a5a],
+  sand: [0xc2a878, 0xb59263, 0xcbb489, 0xbfa06e],
+  concrete: [0xb9b3a4, 0xc7c0ae, 0xa9a396, 0xd0c8b4],
+  glass: [0x8fa3b5, 0x9fb0bf, 0x7d94a8, 0xa8bcc9],
+  industrial: [0x8b8f8b, 0x9aa0a0, 0x7f8481, 0xa39c8e],
+  civic: [0xd6cdb8, 0xc9bfa6, 0xdfd8c6],
+};
+
+const ROOF = [0x8a5348, 0x6f7a5e, 0x5f6b7a, 0x8a7f6a, 0x9a9285, 0x7a5a4a];
+/** Порядок совпадает с meta.roofKinds в сборке данных. */
+const ROOF_SHAPES = ['flat', 'gabled', 'hipped', 'pyramidal', 'skillion', 'dome', 'round'];
+const ROOF_BIG = [0x9a9285, 0x8b8378, 0x8a7f6a];
+
+const INDUSTRIAL_KINDS = new Set(['industrial', 'warehouse', 'garage', 'garages', 'shed', 'retail']);
+const CIVIC_KINDS = new Set(['church', 'civic', 'school', 'university', 'hospital']);
+
+const bodyColor = new THREE.Color();
+const roofColor = new THREE.Color();
+
+function pick(list, rnd) {
+  bodyColor.setHex(list[Math.floor(rnd() * list.length) % list.length]);
+  bodyColor.multiplyScalar(0.86 + rnd() * 0.26);
+  return bodyColor;
+}
+
+/** Палитра по типу и высоте: изба — дерево, девятиэтажка — бетон, башня — стекло. */
+function bodyPalette(kind, height) {
+  if (INDUSTRIAL_KINDS.has(kind)) return PALETTE.industrial;
+  if (CIVIC_KINDS.has(kind)) return PALETTE.civic;
+  if (height >= 40) return PALETTE.glass;
+  if (height >= 12) return PALETTE.concrete;
+  if (height >= 6) return PALETTE.sand;
+  return PALETTE.house;
+}
+
+/**
+ * Кубические дома: каждый дом — прямоугольный блок по габаритам контура.
+ * Двенадцать треугольников на дом вместо экструзии контура — город легче
+ * по памяти и по кадрам, а силуэт получается воксельный.
+ */
+export function buildBuildings(list, ox, oz, kinds, colliders) {
+  const mb = new MeshBuilder(true);
+
+  for (let bi = 0; bi < list.length; bi++) {
+    const entry = list[bi];
+    const flat = entry[0];
+    const n = flat.length / 2;
+    if (n < 3) continue;
+
+    const height = Math.max(2.5, entry[1] / 10);
+    const kind = kinds[entry[2]] || 'yes';
+
+    let s = (entry[3] * 2654435761 + bi * 40503) >>> 0;
+    const rnd = () => {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >> 17;
+      s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+
+    const ring = new Float64Array(n * 2);
+    let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const x = flat[i * 2] / 10 + ox;
+      const z = flat[i * 2 + 1] / 10 + oz;
+      ring[i * 2] = x;
+      ring[i * 2 + 1] = z;
+      if (x < minx) minx = x;
+      if (x > maxx) maxx = x;
+      if (z < minz) minz = z;
+      if (z > maxz) maxz = z;
+    }
+    if (!isFinite(minx)) continue;
+
+    // пятна рукотворных моделей (часовня, колесо обозрения) рисуют свои модули
+    const ccx = (minx + maxx) / 2;
+    const ccz = (minz + maxz) / 2;
+    if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 12) continue;
+    if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
+    if (Math.hypot(ccx - BKZ.x, ccz - BKZ.z) < 62) continue;
+    if (Math.hypot(ccx - ARENA.x, ccz - ARENA.z) < 95) continue;
+
+    const w = Math.max(2, maxx - minx);
+    const d = Math.max(2, maxz - minz);
+    const cx = (minx + maxx) / 2;
+    const cz = (minz + maxz) / 2;
+    const h = Math.max(STEP, Math.round(height / STEP) * STEP);
+
+    // дом стоит по средней высоте пятна, а вниз уходит цоколь на 3 м:
+    // на склоне не висит в воздухе и не тонет по окна
+    const ground = (heightAt(cx, cz) * 2 + heightAt(minx, minz) + heightAt(maxx, minz)
+      + heightAt(minx, maxz) + heightAt(maxx, maxz)) / 6;
+    const foot = ground - 3;
+    const info = [((entry[3] % 997) / 997) * 31.0, h, ground];
+    // цвет фасада из OSM (`building:colour`), иначе палитра по типу и высоте
+    const facadeHex = entry[5] | 0;
+    let body;
+    if (facadeHex) {
+      body = bodyColor.setHex(facadeHex).multiplyScalar(0.92 + rnd() * 0.16);
+    } else {
+      body = pick(bodyPalette(kind, h), rnd);
+    }
+    boxInto(mb, cx, (foot + ground + h) / 2, cz, w, h + 3, d, body, info);
+
+    // у больших плоских крыш (заводы, склады) серый цвет, иначе они читаются как провалы
+    const big = w * d > 700;
+    const roofList = big ? ROOF_BIG : ROOF;
+    const roofHex = entry[6] | 0;
+    if (roofHex) roofColor.setHex(roofHex);
+    else roofColor.setHex(roofList[Math.floor(rnd() * roofList.length) % roofList.length]);
+    roofColor.multiplyScalar(0.9 + rnd() * 0.2);
+    const roofH = Math.max(0.6, Math.min(1.6, h * 0.08));
+    const shape = ROOF_SHAPES[entry[4]] || 'flat';
+
+    // крыша-плита чуть меньше коробки: читается как отдельный блок
+    boxInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
+
+    if (shape === 'gabled' || shape === 'skillion') {
+      // двускатная/односкатная: два-три уступа вдоль короткой оси
+      const alongX = w >= d;
+      const slope = Math.max(1.2, Math.min(3.2, (alongX ? d : w) * 0.22));
+      const steps = 2;
+      let y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        const f = 1 - (step + 1) / (steps + 1);
+        const sw = alongX ? w * 0.98 : w * (0.4 + f * 0.6);
+        const sd = alongX ? d * (0.4 + f * 0.6) : d * 0.98;
+        const ox = shape === 'skillion' && alongX ? w * 0.1 * (step + 1) : 0;
+        const oz = shape === 'skillion' && !alongX ? d * 0.1 * (step + 1) : 0;
+        boxInto(mb, cx + ox, y + slope / 2, cz + oz, Math.max(1, sw), slope, Math.max(1, sd), roofColor, info);
+        y += slope;
+      }
+    } else if (shape === 'hipped' || shape === 'pyramidal' || shape === 'dome' || shape === 'round') {
+      // шатёр/купол: ступенчатая пирамида, у купола шаги мелкие и их больше
+      const steps = shape === 'pyramidal' ? 2 : 3;
+      const stepH = Math.max(0.9, Math.min(2.6, h * 0.12));
+      let sw = w * 0.92, sd = d * 0.92, y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        sw *= 0.68;
+        sd *= 0.68;
+        if (sw < 1.2 || sd < 1.2) break;
+        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        y += stepH;
+      }
+    } else if (h <= 12 && w <= 20 && d <= 20) {
+      // плоская кровля у малого дома всё равно читается лучше со ступенькой
+      const stepH = Math.max(0.8, Math.min(1.6, h * 0.18));
+      const steps = h <= 6 ? 1 : 2;
+      let sw = w, sd = d, y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        sw *= 0.74;
+        sd *= 0.74;
+        if (sw < 1.6 || sd < 1.6) break;
+        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        y += stepH;
+      }
+    }
+
+    // высокие дома получают второй уступ — силуэт становится ступенчатым
+    if (shape === 'flat' && h >= 15 && w > 12 && d > 12) {
+      const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
+      const upper = body.clone().multiplyScalar(1.04);
+      boxInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2, ground]);
+      boxInto(mb, cx, ground + h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor, [info[0], h2, ground]);
+    }
+
+    colliders.push({ ring, minx, maxx, minz, maxz, h, ground });
+  }
+
+  const mesh = new THREE.Mesh(mb.geometry(), BUILDING_MAT);
+  mesh.frustumCulled = true;
+  mesh.name = 'buildings';
+  return mesh;
+}

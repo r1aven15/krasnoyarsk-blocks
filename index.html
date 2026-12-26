@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1116">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1116'/%3E%3Crect x='6' y='14' width='9' height='10' fill='%23c2a878'/%3E%3Crect x='17' y='9' width='9' height='15' fill='%238fa3b5'/%3E%3Crect x='6' y='24' width='20' height='2' fill='%233f7d34'/%3E%3C/svg%3E">
+<title>Кубический Красноярск — пиксельный город 1:1</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="loading" class="overlay">
+  <div class="loader">
+    <h1>Кубический Красноярск <span>1:1</span></h1>
+    <p class="sub">пиксельный город из данных OpenStreetMap · дома-блоки · Енисей · мосты · острова</p>
+    <div class="bar"><i id="loadbar"></i></div>
+    <div class="status"><span id="loadtext">загрузка города…</span><b id="loadpct">0%</b></div>
+    <div class="tips" id="tip">Совет: нажмите <kbd>H</kbd>, чтобы увидеть всё управление</div>
+    <button id="enter" disabled>Войти в город</button>
+    <p class="hint">клик по кнопке захватит мышь · <kbd>Esc</kbd> — освободить</p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-tl panel">
+    <div class="addr"><span id="street">—</span></div>
+    <div class="coords" id="coords">—</div>
+    <div class="dbg" id="dbg">—</div>
+  </div>
+  <div class="hud-tr panel">
+    <div class="row"><span id="clock">10:00</span><i id="daystate">день</i></div>
+    <div class="row small"><span id="fps">— fps</span><span id="speed">0 км/ч</span></div>
+  </div>
+  <div class="hud-bl">
+    <canvas id="minimap" width="220" height="220"></canvas>
+    <div class="mm-n">С</div>
+    <div class="mm-label" id="mmlabel"></div>
+  </div>
+  <div class="hud-bc" id="hintbar">
+    <kbd>W A S D</kbd> идти · <kbd>Shift</kbd> бежать · <kbd>Space</kbd> прыжок ·
+    <kbd>F</kbd> полёт · <kbd>M</kbd> карта · <kbd>T</kbd> телепорт · <kbd>H</kbd> помощь
+  </div>
+  <div class="crosshair"></div>
+</div>
+
+<div id="touch" class="hidden"></div>
+
+<div id="rotate">
+  <div class="rot-icon"><i></i></div>
+  <b>Поверните телефон</b>
+  <span>горизонтально — обзор шире, а джойстик как раз под большим пальцем</span>
+  <small>играть можно и так: коснитесь экрана, чтобы убрать подсказку</small>
+</div>
+  <small>город удобнее смотреть в альбомной ориентации</small>
+</div>
+
+<div id="menu" class="overlay hidden">
+  <div class="dialog">
+    <h2>Пауза</h2>
+    <p class="muted">Красноярск, масштаб 1:1 · <span id="menustat"></span></p>
+    <button class="primary" id="resume">Продолжить прогулку</button>
+    <div class="grid2">
+      <button id="btn-teleport">Телепорт <kbd>T</kbd></button>
+      <button id="btn-map">Карта <kbd>M</kbd></button>
+      <button id="btn-help">Помощь <kbd>H</kbd></button>
+      <button id="btn-settings">Настройки <kbd>O</kbd></button>
+    </div>
+    <p class="muted small">Данные: © участники OpenStreetMap (ODbL)</p>
+  </div>
+</div>
+
+<div id="teleport" class="overlay hidden">
+  <div class="dialog wide">
+    <h2>Куда идём?</h2>
+    <input id="tp-search" type="search" placeholder="Улица, место или район — начните вводить" autocomplete="off">
+    <div id="tp-results" class="tp-results hidden"></div>
+    <div class="tp-grid" id="tp-list"></div>
+    <button class="close" data-close="teleport">Закрыть</button>
+  </div>
+</div>
+
+<div id="settings" class="overlay hidden">
+  <div class="dialog">
+    <h2>Настройки</h2>
+    <label>Дальность прорисовки <output id="o-dist"></output>
+      <input type="range" id="s-dist" min="800" max="5000" step="100">
+    </label>
+    <label>Плотность деревьев <output id="o-trees"></output>
+      <input type="range" id="s-trees" min="0" max="150" step="10">
+    </label>
+    <label>Угол обзора <output id="o-fov"></output>
+      <input type="range" id="s-fov" min="55" max="100" step="1">
+    </label>
+    <label>Чувствительность мыши <output id="o-sens"></output>
+      <input type="range" id="s-sens" min="20" max="250" step="5">
+    </label>
+    <label>Скорость времени <output id="o-time"></output>
+      <input type="range" id="s-time" min="0" max="600" step="10">
+    </label>
+    <button class="close" data-close="settings">Готово</button>
+  </div>
+</div>
+
+<div id="map" class="overlay hidden">
+  <div class="maphead">
+    <b>Красноярск</b>
+    <span>клик по карте — телепорт · <kbd>M</kbd> закрыть</span>
+    <button id="mapclose">Закрыть</button>
+  </div>
+  <canvas id="mapcanvas"></canvas>
+  <div class="maplegend">
+    <i class="sw water"></i>Енисей
+    <i class="sw green"></i>парки
+    <i class="sw bld"></i>застройка
+    <i class="sw poi"></i>ориентиры
+  </div>
+</div>
+
+<div id="help" class="overlay hidden">
+  <div class="dialog wide">
+    <h2>Управление</h2>
+    <div class="keys">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>идти</span></div>
+      <div><kbd>мышь</kbd><span>смотреть</span></div>
+      <div><kbd>Shift</kbd><span>бежать</span></div>
+      <div><kbd>Space</kbd><span>прыжок</span></div>
+      <div><kbd>C</kbd><span>присесть</span></div>
+      <div><kbd>F</kbd><span>режим полёта</span></div>
+      <div><kbd>колесо</kbd><span>скорость в полёте</span></div>
+      <div><kbd>M</kbd><span>карта города</span></div>
+      <div><kbd>T</kbd><span>телепорт</span></div>
+      <div><kbd>[</kbd><kbd>]</kbd><span>время суток</span></div>
+      <div><kbd>P</kbd><span>пауза времени</span></div>
+      <div><kbd>L</kbd><span>подписи объектов</span></div>
+      <div><kbd>O</kbd><span>настройки</span></div>
+      <div><kbd>Esc</kbd><span>пауза</span></div>
+    </div>
+    <p class="muted small">Мир собран из данных OpenStreetMap: контуры домов, высоты, улицы,
+      река и острова — на своих реальных местах. Масштаб 1:1, 1 единица = 1 метр.</p>
+    <div class="touch-help">
+      <b>С телефона</b>
+      <span>джойстик в левой части экрана — идти · свайп по экрану — осмотреться ·
+        кнопки справа — бег, прыжок, полёт · кнопки сверху — меню, карта, телепорт</span>
+    </div>
+    <button class="close" data-close="help">Закрыть</button>
+  </div>
+</div>
+
+<pre id="errlog"></pre>
+<script>
+window.addEventListener('error', (e) => {
+  const el = document.getElementById('errlog');
+  el.textContent += `\n[error] ${e.message} @ ${e.filename}:${e.lineno}\n${e.error && e.error.stack || ''}`;
+  el.style.display = 'block';
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const reason = e.reason && (e.reason.stack || String(e.reason));
+  if (reason && /pointer|WrongDocument/i.test(reason)) return;
+  const el = document.getElementById('errlog');
+  el.textContent += `\n[promise] ${reason}\n`;
+  el.style.display = 'block';
+});
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
