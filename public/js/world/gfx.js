@@ -133,9 +133,9 @@ export function polygonInto(mb, ring, y, color, info, holes = null) {
     _v2b.set(c.x - a.x, c.y - a.y);
     const cy = _v2a.x * _v2b.y - _v2a.y * _v2b.x;
     if (cy >= 0) {
-      mb.tri(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y, 0, 1, 0, color, info);
-    } else {
       mb.tri(a.x, y, a.y, c.x, y, c.y, b.x, y, b.y, 0, 1, 0, color, info);
+    } else {
+      mb.tri(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y, 0, 1, 0, color, info);
     }
   }
 }

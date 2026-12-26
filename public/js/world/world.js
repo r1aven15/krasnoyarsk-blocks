@@ -6,9 +6,10 @@ import { buildWater } from './water.js';
 import { Landmarks } from './landmarks.js';
 import { buildRoevRuchei } from './roev.js';
 import { buildBkz } from './bkz.js';
-import { buildBigBen } from './bigben.js';
+import { buildBigBen, BIGBEN } from './bigben.js';
 import { buildYarygin } from './yarygin.js';
 import { FarTerrain } from './ground.js';
+import { heightAt } from '../core/terrain.js';
 
 function rectDist(px, pz, cx, cz) {
   const minx = cx * CELL, maxx = minx + CELL;
@@ -50,7 +51,8 @@ export class World {
     this.landmarks = new Landmarks(this.scene, lm, meta.poiKinds);
     this.scene.add(buildRoevRuchei());
     this.scene.add(buildBkz());
-    this.scene.add(buildBigBen());
+    // башня стоит на крыше администрации: 8 этажей, 276 дм по OSM
+    this.scene.add(buildBigBen({ base: heightAt(BIGBEN.x, BIGBEN.z) + 27 }));
     this.scene.add(buildYarygin());
     this.districts = lm.districts;
     this.poi = lm.poi || [];

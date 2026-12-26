@@ -5,7 +5,6 @@ import { heightAt } from '../core/terrain.js';
 import { CHAPEL } from './chapel.js';
 import { WHEEL } from './roev.js';
 import { BKZ } from './bkz.js';
-import { BIGBEN } from './bigben.js';
 import { ARENA } from './yarygin.js';
 
 const BUILDING_MAT = makeFacadeMaterial();
@@ -92,7 +91,6 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 12) continue;
     if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
     if (Math.hypot(ccx - BKZ.x, ccz - BKZ.z) < 62) continue;
-    if (Math.hypot(ccx - BIGBEN.x, ccz - BIGBEN.z) < 14) continue;
     if (Math.hypot(ccx - ARENA.x, ccz - ARENA.z) < 95) continue;
 
     const w = Math.max(2, maxx - minx);

@@ -4,13 +4,13 @@ import { makeFlatMaterial } from '../core/materials.js';
 import { heightAt } from '../core/terrain.js';
 
 /**
- * Красноярский «Биг-Бен» на Вейнбаума: башня с часами высотой 30 м по шпилю,
- * четыре циферблата диаметром 6,5 м. Квадратный ствол с пилястрами, карниз,
- * ярус часов, белый фонарь и тёмный шатёр со шпилем. Часы запущены 8.09.2001.
+ * Красноярский «Биг-Бен» — часовая башня на крыле здания администрации
+ * (ул. Вейнбаума, 1976, арх. А. С. Демирханов): 30 м по шпилю над крышей,
+ * четыре циферблата по 6,5 м, стрелки с 8 сентября 2001 года.
  */
 
-export const BIGBEN = { x: 153, z: 55.3, name: 'Красноярский Биг-Бен' };
-export const isBigBen = (poi) => Math.hypot(poi.x - BIGBEN.x, poi.z - BIGBEN.z) < 22;
+export const BIGBEN = { x: 168, z: 52, name: 'Красноярский Биг-Бен' };
+export const isBigBen = (poi) => Math.hypot(poi.x - BIGBEN.x, poi.z - BIGBEN.z) < 30;
 
 const STONE = new THREE.Color(0xb9b1a2);
 const STONE_DARK = new THREE.Color(0x9d9586);
@@ -87,65 +87,105 @@ function polyPrism(mb, cx, cz, y0, y1, r0, r1, color, sides = 8, rot = Math.PI /
   }
 }
 
-export function buildBigBen() {
+
+/**
+ * Башня стоит на крыше административного корпуса, поэтому низ задаётся
+ * вызывающей стороной: `base` — отметка крыши, от неё вверх 30 м.
+ */
+export function buildBigBen({ base = heightAt(BIGBEN.x, BIGBEN.z) } = {}) {
   const mb = new MeshBuilder();
   const x = BIGBEN.x, z = BIGBEN.z;
-  const g = heightAt(x, z);
+  const y0 = base;
 
-  // площадка и газон вокруг
-  boxInto(mb, x, g + 0.06, z, 26, 0.16, 26, PAVE);
-  boxInto(mb, x, g + 0.02, z, 30, 0.1, 30, new THREE.Color(0x4c7a3c));
+  const PLINTH = 10.6, SHAFT = 8.8, CLOCKW = 9.2;
+  const yPlinth = y0 + 1.4;
+  const yShaft = y0 + 12.4;
+  const yCornice1 = y0 + 13.6;
+  const yClock = y0 + 21.6;
+  const yCornice2 = y0 + 22.8;
+  const yLantern = y0 + 23.8;
+  const ySpire = y0 + 28.4;
+  const yTop = y0 + 30.0;
 
-  // ствол с пилястрами
-  const shaft = 4.0;
-  boxInto(mb, x, g + 2.4 + 14.2 / 2, z, shaft * 2, 14.2, shaft * 2, STONE);
-  boxInto(mb, x, g + 2.4, z, shaft * 2 + 1.2, 0.9, shaft * 2 + 1.2, STONE_DARK);
-  for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    boxInto(mb, x + dx * (shaft - 0.35), g + 2.4 + 15.4 / 2, z + dz * (shaft - 0.35), 0.9, 15.4, 0.9, STONE);
+  // балюстрада галереи по краю крыши вокруг башни
+  const gw = 7.8;
+  for (const [dx, dz, w, d] of [
+    [0, gw, gw * 2 + 0.8, 0.5],
+    [0, -gw, gw * 2 + 0.8, 0.5],
+    [gw, 0, 0.5, gw * 2 + 0.8],
+    [-gw, 0, 0.5, gw * 2 + 0.8],
+  ]) {
+    boxInto(mb, x + dx, y0 + 0.5, z + dz, w, 1.0, d, STONE_DARK);
+    boxInto(mb, x + dx, y0 + 1.12, z + dz, w + 0.3, 0.24, d + 0.3, WHITE);
   }
-  for (let i = -1; i <= 1; i++) {
-    for (const side of [1, -1]) {
-      boxInto(mb, x + i * 2.2, g + 2.4 + 14.4 / 2, z + side * (shaft + 0.12), 0.55, 14.4, 0.28, STONE_DARK);
-      boxInto(mb, x + side * (shaft + 0.12), g + 2.4 + 14.4 / 2, z + i * 2.2, 0.28, 14.4, 0.55, STONE_DARK);
+  for (let i = -3; i <= 3; i++) {
+    const o = i * (gw / 3);
+    for (const [dx, dz] of [[o, gw], [o, -gw], [gw, o], [-gw, o]]) {
+      boxInto(mb, x + dx, y0 + 1.35, z + dz, 0.5, 0.7, 0.5, WHITE);
     }
   }
-  // карниз под часами
-  boxInto(mb, x, g + 17.2, z, 9.6, 1.0, 9.6, WHITE);
-  boxInto(mb, x, g + 18.2, z, 8.6, 0.5, 8.6, STONE_DARK);
 
-  // ярус часов
-  const cy = g + 21.6;
-  boxInto(mb, x, cy, z, 8.6, 5.8, 8.6, STONE);
-  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-    const ox = x + nx * 4.42, oz = z + nz * 4.42;
-    disc(mb, ox, cy, oz, 3.1, [nx, 0, nz], DIAL_RING, 22);
-    disc(mb, ox + nx * 0.06, cy, oz + nz * 0.06, 2.85, [nx, 0, nz], DIAL, 22);
-    // стрелки: 10:10, как на фото
-    handInto(mb, ox, cy, oz, [nx, 0, nz], Math.PI * 0.42, 2.2, 0.13, HAND);
-    handInto(mb, ox, cy, oz, [nx, 0, nz], Math.PI * 0.06, 2.7, 0.1, HAND);
+  // цоколь уходит в крышу на 2 м — стык не гуляет по высоте рельефа
+  boxInto(mb, x, (y0 - 2 + yPlinth) / 2, z, PLINTH, yPlinth - y0 + 2, PLINTH, STONE);
+  boxInto(mb, x, yPlinth - 0.25, z, PLINTH + 0.4, 0.5, PLINTH + 0.4, WHITE);
+
+  // ствол с пилястрами
+  boxInto(mb, x, (yPlinth + yShaft) / 2, z, SHAFT, yShaft - yPlinth, SHAFT, STONE);
+  for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    boxInto(mb, x + dx * (SHAFT / 2 - 0.5), (yPlinth + yShaft + 0.6) / 2, z + dz * (SHAFT / 2 - 0.5),
+      1.0, yShaft - yPlinth + 0.6, 1.0, STONE);
+  }
+  for (let i = -2; i <= 2; i++) {
+    const o = i * 1.75;
+    for (const side of [1, -1]) {
+      boxInto(mb, x + o, (yPlinth + yShaft + 0.6) / 2, z + side * (SHAFT / 2 + 0.08), 0.55, yShaft - yPlinth + 0.6, 0.3, STONE_DARK);
+      boxInto(mb, x + side * (SHAFT / 2 + 0.08), (yPlinth + yShaft + 0.6) / 2, z + o, 0.3, yShaft - yPlinth + 0.6, 0.55, STONE_DARK);
+    }
   }
 
-  // верхний карниз, фонарь, шатёр, шпиль
-  boxInto(mb, x, g + 25.3, z, 10.2, 1.1, 10.2, WHITE);
-  polyPrism(mb, x, z, g + 25.8, g + 26.6, 4.4, 4.4, WHITE, 8, Math.PI / 8);
-  polyPrism(mb, x, z, g + 26.6, g + 28.6, 4.2, 3.6, LIGHT, 8, Math.PI / 8);
+  // карниз под часами
+  boxInto(mb, x, yShaft + 0.6, z, 10.0, 1.2, 10.0, WHITE);
+  boxInto(mb, x, yShaft + 1.0, z, 10.3, 0.3, 10.3, STONE_DARK);
+
+  // ярус часов: четыре циферблата по 6,5 м
+  boxInto(mb, x, (yCornice1 + yClock) / 2, z, CLOCKW, yClock - yCornice1, CLOCKW, STONE);
+  const dialY = (yCornice1 + yClock) / 2;
+  const off = CLOCKW / 2 + 0.02;
+  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const ox = x + nx * off, oz = z + nz * off;
+    disc(mb, ox, dialY, oz, 3.25, [nx, 0, nz], DIAL_RING, 26);
+    disc(mb, ox + nx * 0.06, dialY, oz + nz * 0.06, 3.0, [nx, 0, nz], DIAL, 26);
+    for (let h = 0; h < 12; h++) {
+      const a = (h / 12) * Math.PI * 2;
+      const r1 = 2.55, r2 = 2.9;
+      const cx0 = ox + nx * 0.1 + (nz) * Math.cos(a) * r1;
+      const cz0 = oz + nz * 0.1 + (-nx) * Math.cos(a) * r1;
+      const cx1 = ox + nx * 0.1 + (nz) * Math.cos(a) * r2;
+      const cz1 = oz + nz * 0.1 + (-nx) * Math.cos(a) * r2;
+      const y1 = dialY + Math.sin(a) * r1, y2 = dialY + Math.sin(a) * r2;
+      boxInto(mb, (cx0 + cx1) / 2, (y1 + y2) / 2, (cz0 + cz1) / 2,
+        Math.abs(cx1 - cx0) + 0.16, Math.abs(y2 - y1) + 0.16, Math.abs(cz1 - cz0) + 0.16, HAND);
+    }
+    handInto(mb, ox, dialY, oz, [nx, 0, nz], Math.PI * 0.42, 2.3, 0.14, HAND);
+    handInto(mb, ox, dialY, oz, [nx, 0, nz], Math.PI * 0.06, 2.8, 0.1, HAND);
+  }
+
+  // подсвеченный карниз, фонарь, шатёр, шпиль
+  boxInto(mb, x, yClock + 0.3, z, 10.45, 0.6, 10.45, LIGHT);
+  boxInto(mb, x, yClock + 0.9, z, 10.2, 0.6, 10.2, WHITE);
+  polyPrism(mb, x, z, yCornice2, yLantern, 4.7, 4.6, WHITE, 8, Math.PI / 8);
   for (let i = 0; i < 8; i++) {
     const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
-    boxInto(mb, x + Math.cos(a) * 3.85, g + 27.6, z + Math.sin(a) * 3.85, 0.5, 2.0, 0.5, WHITE);
+    boxInto(mb, x + Math.cos(a) * 4.5, (yCornice2 + yLantern) / 2, z + Math.sin(a) * 4.5, 0.4, yLantern - yCornice2, 0.4, STONE_DARK);
   }
-  polyPrism(mb, x, z, g + 28.6, g + 29.0, 3.9, 3.9, WHITE, 8, Math.PI / 8);
-  polyPrism(mb, x, z, g + 29.0, g + 33.4, 3.7, 0.0, SPIRE, 8, Math.PI / 8);
-  boxInto(mb, x, g + 34.2, z, 0.22, 1.8, 0.22, METAL);
-
-  // фонари и лавки на площадке
-  for (const [dx, dz] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {
-    boxInto(mb, x + dx, g + 2.2, z + dz, 0.34, 4.2, 0.34, METAL);
-    boxInto(mb, x + dx, g + 4.5, z + dz, 0.9, 0.5, 0.9, LIGHT);
+  polyPrism(mb, x, z, yLantern, yLantern + 0.3, 4.8, 4.8, WHITE, 8, Math.PI / 8);
+  polyPrism(mb, x, z, yLantern + 0.3, ySpire, 4.35, 0.45, SPIRE, 8, Math.PI / 8);
+  for (let i = 0; i < 8; i++) {
+    const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+    boxInto(mb, x + Math.cos(a) * 4.1, yLantern + 0.9, z + Math.sin(a) * 4.1, 0.28, 1.6, 0.28, SPIRE);
   }
-  for (const [dx, dz] of [[-7, 10], [7, 10]]) {
-    boxInto(mb, x + dx, g + 0.55, z + dz, 2.4, 0.16, 0.7, new THREE.Color(0x7a5a3a));
-    boxInto(mb, x + dx, g + 0.95, z + dz - 0.3, 2.4, 0.7, 0.14, new THREE.Color(0x7a5a3a));
-  }
+  boxInto(mb, x, (ySpire + yTop) / 2, z, 0.22, yTop - ySpire, 0.22, METAL);
+  boxInto(mb, x, ySpire + 0.3, z, 0.7, 0.6, 0.7, METAL);
 
   const group = new THREE.Group();
   group.name = 'bigben';
