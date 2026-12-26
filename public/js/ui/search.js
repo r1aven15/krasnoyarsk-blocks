@@ -6,6 +6,7 @@ const KIND_LABEL = {
   street: 'улица',
   poi: 'место',
   district: 'район',
+  address: 'адрес',
 };
 
 function normalize(s) {
@@ -35,10 +36,18 @@ export class Search {
     } catch {
       this.streets = [];
     }
+    // адреса домов («Мира 100») собираются из addr:* в tools/build_city_data.py
+    let addresses = [];
+    try {
+      addresses = (await fetchJSON('data/addresses.json'))
+        .map(([name, x, z]) => ({ name, x, z, kind: 'address' }));
+    } catch {
+      addresses = [];
+    }
     const places = [];
     for (const p of this.world.poi || []) places.push({ name: p.n, x: p.x, z: p.z, kind: 'poi' });
     for (const d of this.world.districts || []) places.push({ name: d.n, x: d.x, z: d.z, kind: 'district' });
-    this.items = [...places, ...this.streets];
+    this.items = [...places, ...addresses, ...this.streets];
     return this.items.length;
   }
 
@@ -53,7 +62,7 @@ export class Search {
       else if (name.includes(q)) contains.push(item);
       if (starts.length + contains.length > 400) break;
     }
-    const order = { district: 0, poi: 1, street: 2 };
+    const order = { district: 0, poi: 1, street: 2, address: 3 };
     return [...starts, ...contains]
       .sort((a, b) => (order[a.kind] - order[b.kind]) || a.name.length - b.name.length)
       .slice(0, MAX_RESULTS);

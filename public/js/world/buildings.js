@@ -22,6 +22,8 @@ const PALETTE = {
 };
 
 const ROOF = [0x8a5348, 0x6f7a5e, 0x5f6b7a, 0x8a7f6a, 0x9a9285, 0x7a5a4a];
+/** Порядок совпадает с meta.roofKinds в сборке данных. */
+const ROOF_SHAPES = ['flat', 'gabled', 'hipped', 'pyramidal', 'skillion', 'dome', 'round'];
 const ROOF_BIG = [0x9a9285, 0x8b8378, 0x8a7f6a];
 
 const INDUSTRIAL_KINDS = new Set(['industrial', 'warehouse', 'garage', 'garages', 'shed', 'retail']);
@@ -105,21 +107,58 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
       + heightAt(minx, maxz) + heightAt(maxx, maxz)) / 6;
     const foot = ground - 3;
     const info = [((entry[3] % 997) / 997) * 31.0, h, ground];
-    const body = pick(bodyPalette(kind, h), rnd);
+    // цвет фасада из OSM (`building:colour`), иначе палитра по типу и высоте
+    const facadeHex = entry[5] | 0;
+    let body;
+    if (facadeHex) {
+      body = bodyColor.setHex(facadeHex).multiplyScalar(0.92 + rnd() * 0.16);
+    } else {
+      body = pick(bodyPalette(kind, h), rnd);
+    }
     boxInto(mb, cx, (foot + ground + h) / 2, cz, w, h + 3, d, body, info);
 
     // у больших плоских крыш (заводы, склады) серый цвет, иначе они читаются как провалы
     const big = w * d > 700;
     const roofList = big ? ROOF_BIG : ROOF;
-    roofColor.setHex(roofList[Math.floor(rnd() * roofList.length) % roofList.length]);
+    const roofHex = entry[6] | 0;
+    if (roofHex) roofColor.setHex(roofHex);
+    else roofColor.setHex(roofList[Math.floor(rnd() * roofList.length) % roofList.length]);
     roofColor.multiplyScalar(0.9 + rnd() * 0.2);
     const roofH = Math.max(0.6, Math.min(1.6, h * 0.08));
+    const shape = ROOF_SHAPES[entry[4]] || 'flat';
 
     // крыша-плита чуть меньше коробки: читается как отдельный блок
     boxInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
 
-    // небольшие дома получают скатную крышу ступеньками
-    if (h <= 12 && w <= 20 && d <= 20) {
+    if (shape === 'gabled' || shape === 'skillion') {
+      // двускатная/односкатная: два-три уступа вдоль короткой оси
+      const alongX = w >= d;
+      const slope = Math.max(1.2, Math.min(3.2, (alongX ? d : w) * 0.22));
+      const steps = 2;
+      let y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        const f = 1 - (step + 1) / (steps + 1);
+        const sw = alongX ? w * 0.98 : w * (0.4 + f * 0.6);
+        const sd = alongX ? d * (0.4 + f * 0.6) : d * 0.98;
+        const ox = shape === 'skillion' && alongX ? w * 0.1 * (step + 1) : 0;
+        const oz = shape === 'skillion' && !alongX ? d * 0.1 * (step + 1) : 0;
+        boxInto(mb, cx + ox, y + slope / 2, cz + oz, Math.max(1, sw), slope, Math.max(1, sd), roofColor, info);
+        y += slope;
+      }
+    } else if (shape === 'hipped' || shape === 'pyramidal' || shape === 'dome' || shape === 'round') {
+      // шатёр/купол: ступенчатая пирамида, у купола шаги мелкие и их больше
+      const steps = shape === 'pyramidal' ? 2 : 3;
+      const stepH = Math.max(0.9, Math.min(2.6, h * 0.12));
+      let sw = w * 0.92, sd = d * 0.92, y = ground + h + roofH;
+      for (let step = 0; step < steps; step++) {
+        sw *= 0.68;
+        sd *= 0.68;
+        if (sw < 1.2 || sd < 1.2) break;
+        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        y += stepH;
+      }
+    } else if (h <= 12 && w <= 20 && d <= 20) {
+      // плоская кровля у малого дома всё равно читается лучше со ступенькой
       const stepH = Math.max(0.8, Math.min(1.6, h * 0.18));
       const steps = h <= 6 ? 1 : 2;
       let sw = w, sd = d, y = ground + h + roofH;
@@ -133,7 +172,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     }
 
     // высокие дома получают второй уступ — силуэт становится ступенчатым
-    if (h >= 15 && w > 12 && d > 12) {
+    if (shape === 'flat' && h >= 15 && w > 12 && d > 12) {
       const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
       const upper = body.clone().multiplyScalar(1.04);
       boxInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2, ground]);

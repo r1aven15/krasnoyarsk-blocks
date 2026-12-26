@@ -445,7 +445,9 @@ function frame(now) {
         const sz = new THREE.Vector3();
         box.getSize(sz);
         extra += ` | bb ${sz.x.toFixed(0)}x${sz.y.toFixed(0)}x${sz.z.toFixed(0)} min ${box.min.x.toFixed(0)},${box.min.z.toFixed(0)}`
-          + ` | b0 ${Array.from(first.colliders[0].ring.slice(0, 4)).join(',')}`;
+          + (first.colliders[0]
+            ? ` | b0 ${Array.from(first.colliders[0].ring.slice(0, 4)).join(',')}`
+            : ' | b0 —');
       }
       extra += ` | near ${world.queryBuildings(player.pos.x, player.pos.z, 60).length}`;
       dbg.textContent = `cam ${camera.position.x.toFixed(0)} ${camera.position.y.toFixed(1)} ${camera.position.z.toFixed(0)}`

@@ -125,6 +125,47 @@ def building_height(tags: dict, kind: str) -> float:
     return max(2.5, min(h, 260.0))
 
 
+ROOF_KINDS = ["flat", "gabled", "hipped", "pyramidal", "skillion", "dome", "round"]
+
+ROOF_SHAPE_MAP = {
+    "flat": "flat", "gabled": "gabled", "gable": "gabled", "hipped": "hipped",
+    "half-hipped": "hipped", "pyramidal": "pyramidal", "cone": "pyramidal",
+    "skillion": "skillion", "lean_to": "skillion", "shed": "skillion",
+    "dome": "dome", "onion": "dome", "round": "round", "gambrel": "gabled",
+    "saltbox": "gabled", "mansard": "hipped",
+}
+
+# самые частые имена цветов OSM; остальное — через hex
+NAMED_COLORS = {
+    "white": 0xECEAE2, "lightgrey": 0xC9C7C0, "lightgray": 0xC9C7C0,
+    "grey": 0x9A9893, "gray": 0x9A9893, "darkgrey": 0x66645F, "darkgray": 0x66645F,
+    "black": 0x33312D, "silver": 0xBDBDB6,
+    "red": 0x9B3A2E, "darkred": 0x7B2A22, "brown": 0x6F4A32, "darkbrown": 0x513320,
+    "beige": 0xD2C3A2, "sand": 0xCBB38A, "cream": 0xE4DAC2, "yellow": 0xC9AC55,
+    "orange": 0xB5732F, "green": 0x4F6A42, "darkgreen": 0x36502F, "olive": 0x6E7043,
+    "blue": 0x3E5871, "lightblue": 0x7C98AE, "turquoise": 0x3E8E86,
+    "pink": 0xC49A94, "maroon": 0x6A3A34, "purple": 0x5C4A6B,
+    "brick": 0x8E4A3A, "terracotta": 0x9C5A42, "asphalt": 0x4A4844,
+    "concrete": 0xA8A49B, "copper": 0x6E8C74, "steel": 0x8C9296, "wood": 0x7A5A3C,
+}
+
+
+def parse_color(value):
+    """`building:colour` → 0xRRGGBB или 0, если не разобрали."""
+    if not value:
+        return 0
+    v = str(value).strip().lower().replace(" ", "")
+    if v.startswith("#"):
+        hexpart = v[1:]
+        if len(hexpart) == 3:
+            hexpart = "".join(c * 2 for c in hexpart)
+        try:
+            return int(hexpart[:6], 16)
+        except ValueError:
+            return 0
+    return NAMED_COLORS.get(v, 0)
+
+
 def classify_landuse(tags: dict) -> str | None:
     nat, lu, le, am, aero = (tags.get("natural"), tags.get("landuse"),
                              tags.get("leisure"), tags.get("amenity"), tags.get("aeroway"))
@@ -307,8 +348,14 @@ def main():
                 kind = BUILDING_KIND_MAP.get(raw_kind, "yes")
                 h = building_height(tags, kind)
                 seed += 1
+                roof = ROOF_SHAPE_MAP.get(str(tags.get("roof:shape", "flat")).lower(), "flat")
+                facade = parse_color(tags.get("building:colour"))
+                roof_color = parse_color(tags.get("roof:colour"))
+                addr_num = str(tags.get("addr:housenumber", "")).strip()
+                addr_street = str(tags.get("addr:street", "")).strip()
+                addr = f"{addr_street} {addr_num}".strip() if addr_num else ""
                 for p in polys:
-                    buildings.append((p, h, kind, seed))
+                    buildings.append((p, h, kind, seed, roof, facade, roof_color, addr))
                 poi_kind = classify_poi(tags)
                 if poi_kind and tags.get("name"):
                     c = polys[0].centroid
@@ -405,7 +452,7 @@ def main():
         pois.append((x, z, kind, name, h))
 
     # ---------------------------------------------------------------- клетки
-    cells = defaultdict(lambda: {"b": [], "r": [], "l": [], "w": [], "p": [], "names": []})
+    cells = defaultdict(lambda: {"b": [], "r": [], "l": [], "w": [], "p": [], "names": [], "addr": []})
     name_index = {}
 
     def cell_of(x, z):
@@ -427,7 +474,7 @@ def main():
         name_index[key] = len(cell["names"]) - 1
         return name_index[key]
 
-    for poly, h, kind, sd in buildings:
+    for poly, h, kind, sd, roof, facade, roof_color, addr in buildings:
         cx, cz = cell_of(poly.centroid.x, poly.centroid.y)
         cell = cells[(cx, cz)]
         ring = list(poly.exterior.coords)[:-1]
@@ -437,7 +484,14 @@ def main():
         for x, z in ring:
             lx, lz = local(x, z, cx, cz)
             flat.extend((dm(lx), dm(lz)))
-        cell["b"].append([flat, dm(h), BUILDING_KINDS.index(kind), sd % 997])
+        addr_list = cell["addr"]
+        addr_id = -1
+        if addr:
+            if addr not in addr_list:
+                addr_list.append(addr)
+            addr_id = addr_list.index(addr)
+        cell["b"].append([flat, dm(h), BUILDING_KINDS.index(kind), sd % 997,
+                          ROOF_KINDS.index(roof), facade, roof_color, addr_id])
 
     for line, group, flags, name, width in roads:
         minx, minz, maxx, maxz = line.bounds
@@ -512,9 +566,11 @@ def main():
 
     # ---------------------------------------------------------------- запись
     written = 0
+    written_keys = []
     for (cx, cz), cell in cells.items():
         if not (cell["b"] or cell["r"] or cell["l"] or cell["p"]):
             continue
+        written_keys.append([cx, cz])
         path = os.path.join(OUT, "cells", f"{cx}_{cz}.json.gz")
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(cell, f, ensure_ascii=False, separators=(",", ":"))
@@ -536,11 +592,22 @@ def main():
                    "districts": [{"n": n, "k": k, "x": round(x, 1), "z": round(z, 1)}
                                  for x, z, n, k in districts]}, f, ensure_ascii=False)
 
+    # адреса для поиска «Мира 100»: имя + центр пятна
+    addr_index = []
+    for poly, h, kind, sd, roof, facade, roof_color, addr in buildings:
+        if not addr:
+            continue
+        c = poly.centroid
+        addr_index.append([addr, round(c.x, 1), round(c.y, 1)])
+    with open(os.path.join(OUT, "addresses.json"), "w", encoding="utf-8") as f:
+        json.dump(addr_index, f, ensure_ascii=False, separators=(",", ":"))
+
     meta = {
         "origin": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
         "cell": CELL,
-        "cells": sorted([list(k) for k in cells.keys()]),
+        "cells": sorted(written_keys),
         "buildingKinds": BUILDING_KINDS,
+        "roofKinds": ROOF_KINDS,
         "landuseKinds": LANDUSE_KINDS,
         "roadClasses": sorted({g for _, g, _, _, _ in roads}),
         "poiKinds": POI_KINDS,
@@ -558,7 +625,7 @@ def make_map_png(buildings, roads, landuse, water_polys, meta):
     from PIL import Image, ImageDraw
 
     xs, zs = [], []
-    for poly, _, _, _ in buildings:
+    for poly, *_ in buildings:
         b = poly.bounds
         xs += [b[0], b[2]]
         zs += [b[1], b[3]]
@@ -598,7 +665,7 @@ def make_map_png(buildings, roads, landuse, water_polys, meta):
         wpx = max(1, int(width / scale))
         draw.line(pts, fill=road_colors.get(group, (60, 66, 72)), width=wpx, joint="curve")
 
-    for poly, h, kind, sd in buildings:
+    for poly, h, kind, sd, roof, facade, roof_color, addr in buildings:
         pts = [to_px(x, z) for x, z in poly.exterior.coords]
         if len(pts) >= 3:
             shade = 46 + min(28, int(h * 0.7))
