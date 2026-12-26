@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBuilder, boxInto } from './gfx.js';
 import { makeFacadeMaterial } from '../core/materials.js';
 import { heightAt } from '../core/terrain.js';
+import { CHAPEL } from './chapel.js';
 
 const BUILDING_MAT = makeFacadeMaterial();
 
@@ -80,6 +81,11 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
       if (z > maxz) maxz = z;
     }
     if (!isFinite(minx)) continue;
+
+    // пятно часовни на Покровской горе рисует chapel.js — коробка тут лишняя
+    const ccx = (minx + maxx) / 2;
+    const ccz = (minz + maxz) / 2;
+    if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 12) continue;
 
     const w = Math.max(2, maxx - minx);
     const d = Math.max(2, maxz - minz);

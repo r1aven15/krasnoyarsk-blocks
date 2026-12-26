@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from '../core/terrain.js';
 import { mergeGeometries } from './gfx.js';
+import { buildChapel, isChapel } from './chapel.js';
 
 const GOLD = 0xd9b45c;
 const WHITE_STONE = 0xe6e0d2;
@@ -76,7 +77,10 @@ export class Landmarks {
       const x = poi.x, z = poi.z;
       const h = poi.h || 0;
 
-      if (kind === 'church') {
+      if (isChapel(poi)) {
+        // рукотворная модель: восьмерик под зелёным шатром, площадка, лестница
+        this.group.add(buildChapel(x, z));
+      } else if (kind === 'church') {
         const base = Math.max(8, h || 12);
         const drum = new THREE.CylinderGeometry(4.6, 5.0, 3.2, 10);
         add(drum, mats.stone, x, base + 1.6, z);
