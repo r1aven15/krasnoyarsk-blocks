@@ -97,6 +97,44 @@ function bridgeRing(pts, half) {
   return ring;
 }
 
+const MARK = new THREE.Color(0xd7d5ca);
+
+/**
+ * Пунктир по оси магистрали: штрих 6 м через 6 м. Кладём в тот же мешб,
+ * что и лента асфальта, поэтому разметка проходит через то же поднятие
+ * на рельеф, что и сама дорога.
+ */
+function centreDashes(mb, pts, n, y) {
+  let total = 0;
+  for (let i = 1; i < n; i++) total += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+  if (total < 40) return;
+
+  const at = (d) => {
+    let run = 0;
+    for (let i = 1; i < n; i++) {
+      const ax = pts[i * 2 - 2], az = pts[i * 2 - 1];
+      const bx = pts[i * 2], bz = pts[i * 2 + 1];
+      const seg = Math.hypot(bx - ax, bz - az) || 1e-6;
+      if (run + seg >= d) {
+        const t = (d - run) / seg;
+        const dx = (bx - ax) / seg, dz = (bz - az) / seg;
+        return [ax + (bx - ax) * t, az + (bz - az) * t, dx, dz];
+      }
+      run += seg;
+    }
+    return null;
+  };
+
+  for (let d = 4; d + 6 < total; d += 12) {
+    const a = at(d);
+    const b = at(d + 6);
+    if (!a || !b) continue;
+    const nx = -a[3] * 0.16, nz = a[2] * 0.16;
+    mb.quad(a[0] - nx, y, a[1] - nz, b[0] - nx, y, b[1] - nz,
+      b[0] + nx, y, b[1] + nz, a[0] + nx, y, a[1] + nz, 0, 1, 0, MARK);
+  }
+}
+
 export function buildRoads(list, ox, oz, names) {
   const mb = new MeshBuilder();
   // мосты живут отдельным мешем: их настил держим на уровне берега, а не рельефа
@@ -130,6 +168,11 @@ export function buildRoads(list, ox, oz, names) {
     }
     color.setHex(style.color);
     stripInto(target, pts, half, deck, color);
+
+    // осевой пунктир только на магистралях и улицах от 12 м шириной
+    if (!isBridge && (group === 'highway' || group === 'street') && widthDm >= 120) {
+      centreDashes(mb, pts, n, deck + 0.02);
+    }
 
     if (isBridge) {
       const rev = new Float64Array(n * 2);
