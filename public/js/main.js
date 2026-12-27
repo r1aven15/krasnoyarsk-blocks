@@ -7,7 +7,7 @@ import { MapView } from './ui/map.js';
 import { setupMobile, goFullscreen, syncRotateHint } from './ui/mobile.js';
 import { TouchControls, detectTouch } from './ui/touch.js';
 import { fetchJSON } from './core/net.js';
-import { latLonToWorld, pointInRing } from './core/geo.js';
+import { latLonToWorld, insideBox } from './core/geo.js';
 import { env, sharedUniforms } from './core/materials.js';
 import { updateLamps } from './world/props.js';
 import { buildHorizon } from './world/horizon.js';
@@ -239,7 +239,7 @@ ui.onSetting = (id, value) => {
 function isBlocked(x, z) {
   if (world.isWater(x, z) && !world.isOnBridge(x, z)) return true;
   const list = world.queryBuildings(x, z, 1.2);
-  for (const b of list) if (pointInRing(x, z, b.ring)) return true;
+  for (const b of list) if (insideBox(x, z, b)) return true;
   return false;
 }
 
@@ -726,7 +726,8 @@ function frame(now) {
         box.getSize(sz);
         extra += ` | bb ${sz.x.toFixed(0)}x${sz.y.toFixed(0)}x${sz.z.toFixed(0)} min ${box.min.x.toFixed(0)},${box.min.z.toFixed(0)}`
           + (first.colliders[0]
-            ? ` | b0 ${Array.from(first.colliders[0].ring.slice(0, 4)).join(',')}`
+            ? ` | b0 ${first.colliders[0].cx.toFixed(0)},${first.colliders[0].cz.toFixed(0)}`
+              + ` ${first.colliders[0].w.toFixed(1)}x${first.colliders[0].d.toFixed(1)}`
             : ' | b0 —');
       }
       extra += ` | near ${world.queryBuildings(player.pos.x, player.pos.z, 60).length}`;
@@ -782,11 +783,11 @@ if (params.has('auto')) {
         player.pos.set(SPAWN_X, 40, SPAWN_Z);
         const bs = world.queryBuildings(SPAWN_X, SPAWN_Z, 400);
         if (bs.length) {
-          bs.sort((a, b) => Math.hypot(a.ring[0] - SPAWN_X, a.ring[1] - SPAWN_Z)
-            - Math.hypot(b.ring[0] - SPAWN_X, b.ring[1] - SPAWN_Z));
+          bs.sort((a, b) => Math.hypot(a.cx - SPAWN_X, a.cz - SPAWN_Z)
+            - Math.hypot(b.cx - SPAWN_X, b.cz - SPAWN_Z));
           const t = bs[0];
-          const dx = t.ring[0] - SPAWN_X;
-          const dz = t.ring[1] - SPAWN_Z;
+          const dx = t.cx - SPAWN_X;
+          const dz = t.cz - SPAWN_Z;
           player.yaw = Math.atan2(-dx, -dz);
           player.pitch = -0.25;
           refBig.position.set(SPAWN_X + dx * 0.4, 15, SPAWN_Z + dz * 0.4);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MeshBuilder, boxInto } from './gfx.js';
+import { MeshBuilder, boxRotInto } from './gfx.js';
 import { makeFacadeMaterial } from '../core/materials.js';
 import { heightAt } from '../core/terrain.js';
 import { CHAPEL } from './chapel.js';
@@ -58,9 +58,9 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
 
   for (let bi = 0; bi < list.length; bi++) {
     const entry = list[bi];
-    const flat = entry[0];
-    const n = flat.length / 2;
-    if (n < 3) continue;
+    // [cx, cz, ширина, глубина, угол] в десятых долях метра и сотых градуса
+    const spec = entry[0];
+    if (!spec || spec.length < 5) continue;
 
     const height = Math.max(2.5, entry[1] / 10);
     const kind = kinds[entry[2]] || 'yes';
@@ -73,39 +73,40 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
       return s / 4294967296;
     };
 
-    const ring = new Float64Array(n * 2);
-    let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const x = flat[i * 2] / 10 + ox;
-      const z = flat[i * 2 + 1] / 10 + oz;
-      ring[i * 2] = x;
-      ring[i * 2 + 1] = z;
-      if (x < minx) minx = x;
-      if (x > maxx) maxx = x;
-      if (z < minz) minz = z;
-      if (z > maxz) maxz = z;
-    }
-    if (!isFinite(minx)) continue;
+    const bcx = spec[0] / 10 + ox;
+    const bcz = spec[1] / 10 + oz;
+    const w0 = Math.max(1.5, spec[2] / 10);
+    const d0 = Math.max(1.5, spec[3] / 10);
+    const ang = (spec[4] / 100) * Math.PI / 180;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    // габарит повёрнутой коробки — для широкой фазы столкновений и отсечения
+    const ex = Math.abs(w0 / 2 * cos) + Math.abs(d0 / 2 * sin);
+    const ez = Math.abs(w0 / 2 * sin) + Math.abs(d0 / 2 * cos);
+    const minx = bcx - ex, maxx = bcx + ex, minz = bcz - ez, maxz = bcz + ez;
 
     // пятна рукотворных моделей (часовня, колесо обозрения) рисуют свои модули
-    const ccx = (minx + maxx) / 2;
-    const ccz = (minz + maxz) / 2;
+    const ccx = bcx;
+    const ccz = bcz;
     // вся площадка часовни с лестницей: коробка из OSM тут лишняя
     if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 17) continue;
     if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
     if (Math.hypot(ccx - BKZ.x, ccz - BKZ.z) < 62) continue;
     if (Math.hypot(ccx - ARENA.x, ccz - ARENA.z) < 95) continue;
 
-    const w = Math.max(2, maxx - minx);
-    const d = Math.max(2, maxz - minz);
-    const cx = (minx + maxx) / 2;
-    const cz = (minz + maxz) / 2;
+    const w = w0;
+    const d = d0;
+    const cx = bcx;
+    const cz = bcz;
     const h = Math.max(STEP, Math.round(height / STEP) * STEP);
 
     // дом стоит по средней высоте пятна, а вниз уходит цоколь на 3 м:
     // на склоне не висит в воздухе и не тонет по окна
-    const ground = (heightAt(cx, cz) * 2 + heightAt(minx, minz) + heightAt(maxx, minz)
-      + heightAt(minx, maxz) + heightAt(maxx, maxz)) / 6;
+    const gx = w / 2 * cos, gz = w / 2 * sin;
+    const hx2 = d / 2 * sin, hz2 = d / 2 * cos;
+    const ground = (heightAt(cx, cz) * 2
+      + heightAt(cx - gx - hx2, cz - gz - hz2) + heightAt(cx + gx - hx2, cz + gz - hz2)
+      + heightAt(cx - gx + hx2, cz - gz + hz2) + heightAt(cx + gx + hx2, cz + gz + hz2)) / 6;
     const foot = ground - 3;
     const info = [((entry[3] % 997) / 997) * 31.0, h, ground];
     // цвет фасада из OSM (`building:colour`), иначе палитра по типу и высоте
@@ -116,7 +117,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     } else {
       body = pick(bodyPalette(kind, h), rnd);
     }
-    boxInto(mb, cx, (foot + ground + h) / 2, cz, w, h + 3, d, body, info);
+    boxRotInto(mb, cx, (foot + ground + h) / 2, cz, w, h + 3, d, cos, sin, body, info);
 
     // у больших плоских крыш (заводы, склады) серый цвет, иначе они читаются как провалы
     const big = w * d > 700;
@@ -129,7 +130,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     const shape = ROOF_SHAPES[entry[4]] || 'flat';
 
     // крыша-плита чуть меньше коробки: читается как отдельный блок
-    boxInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), roofColor, info);
+    boxRotInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), cos, sin, roofColor, info);
 
     if (shape === 'gabled' || shape === 'skillion') {
       // двускатная/односкатная: два-три уступа вдоль короткой оси
@@ -141,9 +142,12 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
         const f = 1 - (step + 1) / (steps + 1);
         const sw = alongX ? w * 0.98 : w * (0.4 + f * 0.6);
         const sd = alongX ? d * (0.4 + f * 0.6) : d * 0.98;
-        const ox = shape === 'skillion' && alongX ? w * 0.1 * (step + 1) : 0;
-        const oz = shape === 'skillion' && !alongX ? d * 0.1 * (step + 1) : 0;
-        boxInto(mb, cx + ox, y + slope / 2, cz + oz, Math.max(1, sw), slope, Math.max(1, sd), roofColor, info);
+        const sx0 = shape === 'skillion' && alongX ? w * 0.1 * (step + 1) : 0;
+        const sz0 = shape === 'skillion' && !alongX ? d * 0.1 * (step + 1) : 0;
+        // сдвиг уступа задан в осях дома, поэтому поворачиваем его вместе с домом
+        const ox = sx0 * cos - sz0 * sin;
+        const oz = sx0 * sin + sz0 * cos;
+        boxRotInto(mb, cx + ox, y + slope / 2, cz + oz, Math.max(1, sw), slope, Math.max(1, sd), cos, sin, roofColor, info);
         y += slope;
       }
     } else if (shape === 'hipped' || shape === 'pyramidal' || shape === 'dome' || shape === 'round') {
@@ -155,7 +159,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
         sw *= 0.68;
         sd *= 0.68;
         if (sw < 1.2 || sd < 1.2) break;
-        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        boxRotInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, cos, sin, roofColor, info);
         y += stepH;
       }
     } else if (h <= 12 && w <= 20 && d <= 20) {
@@ -167,7 +171,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
         sw *= 0.74;
         sd *= 0.74;
         if (sw < 1.6 || sd < 1.6) break;
-        boxInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, roofColor, info);
+        boxRotInto(mb, cx, y + stepH / 2, cz, sw, stepH, sd, cos, sin, roofColor, info);
         y += stepH;
       }
     }
@@ -176,11 +180,12 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     if (shape === 'flat' && h >= 15 && w > 12 && d > 12) {
       const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
       const upper = body.clone().multiplyScalar(1.04);
-      boxInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, upper, [info[0], h2, ground]);
-      boxInto(mb, cx, ground + h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH, Math.max(1, d * 0.62 - 0.8), roofColor, [info[0], h2, ground]);
+      boxRotInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, cos, sin, upper, [info[0], h2, ground]);
+      boxRotInto(mb, cx, ground + h2 + roofH / 2, cz, Math.max(1, w * 0.62 - 0.8), roofH,
+        Math.max(1, d * 0.62 - 0.8), cos, sin, roofColor, [info[0], h2, ground]);
     }
 
-    colliders.push({ ring, minx, maxx, minz, maxz, h, ground });
+    colliders.push({ cx, cz, w, d, cos, sin, minx, maxx, minz, maxz, h, ground });
   }
 
   const mesh = new THREE.Mesh(mb.geometry(), BUILDING_MAT);

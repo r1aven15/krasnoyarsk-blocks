@@ -1,0 +1,65 @@
+name: Улучшить место
+description: Прислать фото и адрес дома, двора или улицы, которые нужно сделать похожими на настоящие
+title: "[место] "
+labels: ["место"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Здесь можно попросить поправить конкретное место в «Кубическом Красноярске».
+        Чем точнее адрес и чем больше фото — тем ближе получится к реальности.
+        Фото перетащите прямо в поле «Фотографии», они прилипнут к заявке.
+  - type: input
+    id: address
+    attributes:
+      label: Адрес
+      description: Улица и номер дома так, как на карте. Если дома нет — ближайший ориентир.
+      placeholder: проспект Мира 100
+    validations:
+      required: true
+  - type: input
+    id: coords
+    attributes:
+      label: Ссылка на карту (если есть)
+      description: Можно вставить ссылку из Яндекс.Карт или Google Maps на это место.
+      placeholder: https://yandex.ru/maps/...
+    validations:
+      required: false
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Что улучшаем
+      options:
+        - Дом (фасад, этажность, цвет, крыша)
+        - Улица (ширина, тротуары, освещение)
+        - Двор (детская площадка, парковка, деревья)
+        - Магазин или вывеска
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Что не так и что должно быть
+      description: Например — «дом на самом деле девятиэтажный, фасад бежевый, на первом этаже аптека».
+      placeholder: Сейчас в игре дом низкий и серый. На самом деле...
+    validations:
+      required: true
+  - type: textarea
+    id: photos
+    attributes:
+      label: Фотографии
+      description: |
+        Перетащите сюда 2–6 фото: общий вид, фасад с улицы, двор. Снятые лично или из
+        открытых источников с указанием ссылки. Без фото правку сделать нельзя —
+        иначе получится выдумка.
+      placeholder: перетащите файлы сюда
+    validations:
+      required: true
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Подтверждение
+      options:
+        - label: Фотографии мои или из открытых источников, и я разрешаю использовать их для этого проекта
+          required: true

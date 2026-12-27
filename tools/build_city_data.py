@@ -293,6 +293,342 @@ def explode_polygons(geom):
     return []
 
 
+def min_rect(poly):
+    """Габаритный прямоугольник минимальной площади: (cx, cz, w, d, angle).
+
+    Дом рисуется кубом по этому прямоугольнику, поэтому он должен быть как
+    можно ближе к пятну: габарит по осям (AABB) у косо стоящих домов вдвое
+    больше пятна и вылезает на проезжую часть.
+    """
+    rect = poly.minimum_rotated_rectangle
+    if rect.geom_type != "Polygon":
+        return None
+    pts = list(rect.exterior.coords)[:4]
+    if len(pts) < 4:
+        return None
+    sides = []
+    for i in range(4):
+        (x1, z1), (x2, z2) = pts[i], pts[(i + 1) % 4]
+        sides.append((math.hypot(x2 - x1, z2 - z1), x1, z1, x2, z2))
+    long_side = max(sides, key=lambda s: s[0])
+    short_side = min(sides, key=lambda s: s[0])
+    w = long_side[0]
+    d = short_side[0]
+    if w < 0.5 or d < 0.5:
+        return None
+    angle = math.atan2(long_side[4] - long_side[2], long_side[3] - long_side[1])
+    c = rect.centroid
+    return (c.x, c.y, w, d, angle)
+
+
+def box_polygon(cx, cz, w, d, angle):
+    """Прямоугольник дома как полигон shapely."""
+    ca, sa = math.cos(angle), math.sin(angle)
+    hx, hz = w / 2, d / 2
+    pts = []
+    for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz)):
+        pts.append((cx + lx * ca - lz * sa, cz + lx * sa + lz * ca))
+    return Polygon(pts)
+
+
+def as_polygon(geom):
+    """Оставляет крупнейший кусок: после резки shapely может вернуть MultiPolygon."""
+    if geom is None or geom.is_empty:
+        return None
+    if geom.geom_type == "Polygon":
+        return geom
+    parts = [g for g in getattr(geom, "geoms", []) if g.geom_type == "Polygon" and g.area > 0]
+    return max(parts, key=lambda g: g.area) if parts else None
+
+
+def decompose(poly, rect, max_parts=3, gain=0.12, min_area=25.0):
+    """Режет сложное пятно на 1–3 прямоугольника.
+
+    П-образный дом или завод с двором одним габаритом не описать: коробка
+    накрыла бы двор, и игрок упирался бы в стену посреди двора. Режем по
+    линиям, где сумма площадей детских габаритов минимальна.
+    """
+    if rect is None:
+        return []
+    _, _, w, d, angle = rect
+    if poly.area < min_area or w * d <= poly.area * (1 + gain):
+        return [rect]
+
+    from shapely import affinity
+
+    deg = math.degrees(angle)
+    local = affinity.rotate(poly, -deg, origin=(0, 0))
+    minx, minz, maxx, maxz = local.bounds
+    parts = [local]
+    out = []
+    while parts and len(out) + len(parts) <= max_parts:
+        part = as_polygon(parts.pop(0))
+        if part is None:
+            continue
+        bx0, bz0, bx1, bz1 = part.bounds
+        best = None
+        axis = 0 if (bx1 - bx0) >= (bz1 - bz0) else 1
+        coords = sorted({round(p[axis], 1) for p in part.exterior.coords})
+        base_area = part.minimum_rotated_rectangle.area
+        for cut in coords[1:-1]:
+            if axis == 0:
+                a = part.intersection(box(bx0 - 1, bz0 - 1, cut, bz1 + 1))
+                b = part.intersection(box(cut, bz0 - 1, bx1 + 1, bz1 + 1))
+            else:
+                a = part.intersection(box(bx0 - 1, bz0 - 1, bx1 + 1, cut))
+                b = part.intersection(box(bx0 - 1, cut, bx1 + 1, bz1 + 1))
+            if a.is_empty or b.is_empty:
+                continue
+            a = as_polygon(a.buffer(0) if not a.is_valid else a)
+            b = as_polygon(b.buffer(0) if not b.is_valid else b)
+            if a is None or b is None or a.area < min_area or b.area < min_area:
+                continue
+            total = a.minimum_rotated_rectangle.area + b.minimum_rotated_rectangle.area
+            if best is None or total < best[0]:
+                best = (total, a, b)
+        if best is None or best[0] > base_area * (1 - gain):
+            out.append(part)
+            continue
+        parts.extend([best[1], best[2]])
+
+    out.extend(parts)
+    boxes = []
+    for part in out[:max_parts]:
+        r = part.minimum_rotated_rectangle
+        if r.geom_type != "Polygon" or part.area < min_area * 0.5:
+            continue
+        pts = list(r.exterior.coords)[:4]
+        sides = []
+        for i in range(4):
+            (x1, z1), (x2, z2) = pts[i], pts[(i + 1) % 4]
+            sides.append((math.hypot(x2 - x1, z2 - z1), x1, z1, x2, z2))
+        long_side = max(sides, key=lambda v: v[0])
+        short_side = min(sides, key=lambda v: v[0])
+        if long_side[0] < 0.5 or short_side[0] < 0.5:
+            continue
+        c = r.centroid
+        # обратно в мировые оси: угол реза известен, поэтому поворачиваем угол
+        ang = math.atan2(long_side[4] - long_side[2], long_side[3] - long_side[1]) + math.radians(deg)
+        wx = c.x * math.cos(math.radians(deg)) - c.y * math.sin(math.radians(deg))
+        wz = c.x * math.sin(math.radians(deg)) + c.y * math.cos(math.radians(deg))
+        boxes.append((wx, wz, long_side[0], short_side[0], ang))
+    return boxes
+
+
+def norm_addr(value):
+    return " ".join(str(value or "").lower().replace("ё", "е").split())
+
+
+def load_overrides():
+    """Правки от людей: data/overrides/<cx>_<cz>.json.
+
+    Файл живёт между сборками и не перезаписывается OSM, поэтому улучшения,
+    сделанные по фотографиям, не теряются при обновлении данных.
+    """
+    folder = os.path.join(OUT, "overrides")
+    if not os.path.isdir(folder):
+        return []
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:  # noqa: BLE001
+            print(f"  правка {os.path.basename(path)} не читается: {e}")
+            continue
+        for op in data.get("ops") or []:
+            op["_file"] = os.path.basename(path)
+            out.append(op)
+    return out
+
+
+def parse_hex(value, default=0):
+    if not value:
+        return default
+    text = str(value).strip().lstrip("#")
+    if len(text) == 3:
+        text = "".join(ch * 2 for ch in text)
+    try:
+        return int(text[:6], 16)
+    except ValueError:
+        return default
+
+
+def apply_overrides(boxes, ops):
+    """Убирает и добавляет коробки по правкам.
+
+    op: {"op": "remove", "address": "...", "at": [x, z]}
+        {"op": "box", "address": "...", "dx": 0, "dz": 0, "w": 20, "d": 12,
+         "angle": 0, "h": 15, "kind": "civic", "roof": "flat",
+         "color": "#c9bfa6", "roofColor": "#8b8378"}
+        {"op": "box", "x": 120, "z": -1400, ...} — без адреса, по координатам
+    """
+    if not ops:
+        return boxes, {"removed": 0, "added": 0}
+
+    removed = added = 0
+    for op in ops:
+        kind = op.get("op")
+        addr = norm_addr(op.get("address"))
+        at = op.get("at")
+
+        def matches(item):
+            if addr:
+                if norm_addr(item[11]) != addr:
+                    return False
+                if at:
+                    d = math.hypot(item[0] - at[0], item[1] - at[1])
+                    return d < 60
+                return True
+            return False
+
+        if kind == "remove":
+            keep = [b for b in boxes if not matches(b)]
+            removed += len(boxes) - len(keep)
+            boxes = keep
+            continue
+
+        if kind != "box":
+            continue
+
+        base = None
+        if addr:
+            hits = [b for b in boxes if matches(b)]
+            if hits:
+                base = hits[0]
+        if op.get("x") is not None and op.get("z") is not None:
+            bx, bz = float(op["x"]), float(op["z"])
+        elif base is not None:
+            bx = base[0] + float(op.get("dx", 0))
+            bz = base[1] + float(op.get("dz", 0))
+        else:
+            print(f"  правка {op.get('_file')}: не нашёл дом «{op.get('address')}», пропускаю")
+            continue
+
+        bw = float(op.get("w") or (base[2] if base else 10))
+        bd = float(op.get("d") or (base[3] if base else 8))
+        ang = math.radians(float(op.get("angle") or (math.degrees(base[4]) if base else 0)))
+        h = float(op.get("h") or (base[5] if base else 9))
+        kind_name = op.get("kind") or (base[6] if base else "yes")
+        sd = int(op.get("seed") or (base[7] if base else abs(hash(op.get("address", "x"))) % 997))
+        roof_name = op.get("roof") or (base[8] if base else "flat")
+        facade = parse_hex(op.get("color"), base[9] if base else 0)
+        roof_color = parse_hex(op.get("roofColor"), base[10] if base else 0)
+        if kind_name not in BUILDING_KINDS:
+            kind_name = "yes"
+        if roof_name not in ROOF_KINDS:
+            roof_name = "flat"
+        boxes.append((bx, bz, bw, bd, ang, h, kind_name, sd % 997, roof_name,
+                      facade, roof_color, op.get("address") or (base[11] if base else ""), True))
+        added += 1
+
+    return boxes, {"removed": removed, "added": added}
+
+
+def road_ribbons(roads):
+    """Проезжая часть как полигон: осевая линия, раздутая на полширины."""
+    out = []
+    for line, group, flags, name, width in roads:
+        if flags & 1 or width <= 0 or line.length < 0.5:
+            continue
+        out.append(line.buffer(width / 2, cap_style=2, join_style=2))
+    return out
+
+
+def clearance_pass(boxes, roads, margin=0.35, max_push=9.0):
+    """Разводит коробки домов и проезжую часть.
+
+    1. Дом, который залез на асфальт меньше чем на 40 % своего пятна, отъезжает
+       от дороги: он стоит у дороги, а не на ней.
+    2. Асфальт, который проходит сквозь дом, вырезается — под стеной его нет.
+
+    boxes: [(cx, cz, w, d, angle, ...хвост атрибутов)]
+    """
+    from shapely.strtree import STRtree
+
+    ribbons = road_ribbons(roads)
+    if not ribbons or not boxes:
+        return boxes, roads, {"moved": 0, "roads_cut": 0}
+
+    tree = STRtree(ribbons)
+    moved = 0
+    fixed = []
+    for item in boxes:
+        cx, cz, w, d, angle = item[:5]
+        if len(item) > 12 and item[12]:
+            # коробку поставил человек по фото — место не сдвигаем
+            fixed.append(item)
+            continue
+        poly = box_polygon(cx, cz, w, d, angle)
+        cand = tree.query(poly)
+        hit = None
+        for i in cand:
+            rb = ribbons[int(i)]
+            if rb.intersects(poly) and rb.intersection(poly).area > 0.5:
+                hit = rb if hit is None else unary_union([hit, rb])
+        if hit is None:
+            fixed.append(item)
+            continue
+        overlap = hit.intersection(poly).area
+        # дом реально стоит поперёк дороги (навес, проездная арка) — не трогаем,
+        # такой асфальт срежет второй проход
+        if overlap > 0.4 * poly.area:
+            fixed.append(item)
+            continue
+        c = poly.centroid
+        edge = hit.exterior if hit.geom_type == "Polygon" else hit.boundary
+        nearest = edge.interpolate(edge.project(c))
+        vx, vz = c.x - nearest.x, c.y - nearest.y
+        vl = math.hypot(vx, vz)
+        if vl < 1e-3:
+            fixed.append(item)
+            continue
+        vx, vz = vx / vl, vz / vl
+        step = 0.5
+        done = False
+        while step <= max_push:
+            if box_polygon(cx + vx * step, cz + vz * step, w, d, angle).distance(hit) > margin:
+                fixed.append((cx + vx * step, cz + vz * step) + tuple(item[2:]))
+                moved += 1
+                done = True
+                break
+            step += 0.5
+        if not done:
+            fixed.append(item)
+
+    boxes = fixed
+
+    # асфальт под домами не нужен: режем осевые линии по коробкам
+    btree = STRtree([box_polygon(*b[:5]) for b in boxes])
+    cut = 0
+    new_roads = []
+    for line, group, flags, name, width in roads:
+        if flags & 1:
+            new_roads.append((line, group, flags, name, width))
+            continue
+        probe = line.buffer(width / 2 + 1.0, cap_style=2, join_style=2)
+        idx = btree.query(probe)
+        blockers = [box_polygon(*boxes[int(i)][:5]).buffer(0.25) for i in idx]
+        blockers = [b for b in blockers if b.intersects(probe)]
+        if not blockers:
+            new_roads.append((line, group, flags, name, width))
+            continue
+        rest = line.difference(unary_union(blockers))
+        parts = [rest] if rest.geom_type == "LineString" else list(getattr(rest, "geoms", []))
+        kept = [p for p in parts if p.geom_type == "LineString" and p.length > 2.0]
+        if len(kept) == 1 and kept[0].equals(line):
+            new_roads.append((line, group, flags, name, width))
+            continue
+        if not kept:
+            continue
+        cut += 1
+        for p in kept:
+            new_roads.append((p, group, flags, name, width))
+    roads = new_roads
+
+    return boxes, roads, {"moved": moved, "roads_cut": cut}
+
+
 def gz_write(path, payload):
     with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
         f.write(payload.encode("utf-8"))
@@ -473,6 +809,25 @@ def main():
         x, z = project(lat, lon)
         pois.append((x, z, kind, name, h))
 
+    print(f"домов {len(buildings)} — габариты, резка сложных пятен и развод с дорогами")
+    boxes = []
+    huge = 0
+    for poly, h, kind, sd, roof, facade, roof_color, addr in buildings:
+        for b in decompose(poly, min_rect(poly)):
+            # пятно больше 2,5 га — это территория завода или рынка, а не дом:
+            # коробка на полкилометра накрыла бы дороги и дворы
+            if b[2] * b[3] > 25000:
+                huge += 1
+                continue
+            boxes.append((b[0], b[1], b[2], b[3], b[4], h, kind, sd, roof, facade, roof_color, addr))
+    print(f"  коробок {len(boxes)}, отброшено территорий {huge}")
+    ops = load_overrides()
+    if ops:
+        boxes, ov = apply_overrides(boxes, ops)
+        print(f"  правок {len(ops)}: убрано {ov['removed']}, добавлено {ov['added']}")
+    boxes, roads, clr = clearance_pass(boxes, roads)
+    print(f"  отодвинуто от дороги: {clr['moved']}, участков дорог срезано под домами: {clr['roads_cut']}")
+
     # ---------------------------------------------------------------- клетки
     cells = defaultdict(lambda: {"b": [], "r": [], "l": [], "w": [], "p": [], "names": [], "addr": []})
     name_index = {}
@@ -496,23 +851,19 @@ def main():
         name_index[key] = len(cell["names"]) - 1
         return name_index[key]
 
-    for poly, h, kind, sd, roof, facade, roof_color, addr in buildings:
-        cx, cz = cell_of(poly.centroid.x, poly.centroid.y)
+    for item in boxes:
+        bx, bz, bw, bd, bang, h, kind, sd, roof, facade, roof_color, addr = item[:12]
+        cx, cz = cell_of(bx, bz)
         cell = cells[(cx, cz)]
-        ring = list(poly.exterior.coords)[:-1]
-        if len(ring) < 3:
-            continue
-        flat = []
-        for x, z in ring:
-            lx, lz = local(x, z, cx, cz)
-            flat.extend((dm(lx), dm(lz)))
+        # коробка в десятых долях метра и угол в сотых градуса — этого хватает
+        box_spec = [dm(bx - cx * CELL), dm(bz - cz * CELL), dm(bw), dm(bd), int(round(math.degrees(bang) * 100))]
         addr_list = cell["addr"]
         addr_id = -1
         if addr:
             if addr not in addr_list:
                 addr_list.append(addr)
             addr_id = addr_list.index(addr)
-        cell["b"].append([flat, dm(h), BUILDING_KINDS.index(kind), sd % 997,
+        cell["b"].append([box_spec, dm(h), BUILDING_KINDS.index(kind), sd % 997,
                           ROOF_KINDS.index(roof), facade, roof_color, addr_id])
 
     for line, group, flags, name, width in roads:

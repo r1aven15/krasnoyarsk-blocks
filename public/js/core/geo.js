@@ -64,6 +64,17 @@ export function pointInFlat(px, pz, flat, ox, oz) {
 }
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/**
+ * Точка в повёрнутой коробке (габаритный прямоугольник дома).
+ * b: { cx, cz, w, d, cos, sin } — центр, стороны и поворот.
+ */
+export function insideBox(x, z, b) {
+  const dx = x - b.cx, dz = z - b.cz;
+  const lx = dx * b.cos + dz * b.sin;
+  const lz = -dx * b.sin + dz * b.cos;
+  return Math.abs(lx) <= b.w / 2 && Math.abs(lz) <= b.d / 2;
+}
 export const lerp = (a, b, t) => a + (b - a) * t;
 
 export function smoothstep(e0, e1, x) {

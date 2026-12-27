@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, pointInRing } from '../core/geo.js';
+import { clamp } from '../core/geo.js';
 import { heightAt } from '../core/terrain.js';
 
 const EYE_STAND = 1.72;
@@ -217,34 +217,35 @@ export class Player {
     const r = 0.42;
     const buildings = this.world.queryBuildings(this.pos.x, this.pos.z, 2.2);
     for (const b of buildings) {
-      if (this.pos.x < b.minx - r || this.pos.x > b.maxx + r) continue;
-      if (this.pos.z < b.minz - r || this.pos.z > b.maxz + r) continue;
       if (b.h < 2.2) continue;
-      const inside = pointInRing(this.pos.x, this.pos.z, b.ring);
-      let bestD = Infinity;
-      let bx = 0;
-      let bz = 0;
-      const ring = b.ring;
-      const n = ring.length / 2;
-      for (let i = 0; i < n; i++) {
-        const ax = ring[i * 2], az = ring[i * 2 + 1];
-        const cx = ring[((i + 1) % n) * 2], cz = ring[((i + 1) % n) * 2 + 1];
-        const dx = cx - ax, dz = cz - az;
-        const len2 = dx * dx + dz * dz;
-        let t = len2 > 0 ? ((this.pos.x - ax) * dx + (this.pos.z - az) * dz) / len2 : 0;
-        t = clamp(t, 0, 1);
-        const px = ax + dx * t, pz = az + dz * t;
-        const d = Math.hypot(this.pos.x - px, this.pos.z - pz);
-        if (d < bestD) { bestD = d; bx = px; bz = pz; }
+      const hx = b.w / 2;
+      const hz = b.d / 2;
+      // в осях дома коробка снова прямая — считаем ближайшую точку там
+      const dx = this.pos.x - b.cx;
+      const dz = this.pos.z - b.cz;
+      const lx = dx * b.cos + dz * b.sin;
+      const lz = -dx * b.sin + dz * b.cos;
+      const inside = Math.abs(lx) < hx && Math.abs(lz) < hz;
+      let nx = 0, nz = 0, push = 0;
+      if (inside) {
+        // внутри: выдавливаем через ближайшую стену
+        const toX = hx - Math.abs(lx);
+        const toZ = hz - Math.abs(lz);
+        if (toX < toZ) { nx = Math.sign(lx) || 1; push = toX + r; } else { nz = Math.sign(lz) || 1; push = toZ + r; }
+      } else {
+        const qx = clamp(lx, -hx, hx);
+        const qz = clamp(lz, -hz, hz);
+        const ox = lx - qx;
+        const oz = lz - qz;
+        const d2 = Math.hypot(ox, oz);
+        if (d2 > r) continue;
+        if (d2 < 1e-4) { nx = 1; push = r; } else { nx = ox / d2; nz = oz / d2; push = r - d2; }
       }
-      if (!inside && bestD > r) continue;
-      let nx = this.pos.x - bx;
-      let nz = this.pos.z - bz;
-      if (inside) { nx = -nx; nz = -nz; }
-      let nl = Math.hypot(nx, nz);
-      if (nl < 1e-4) { nx = 1; nz = 0; nl = 1; }
-      this.pos.x = bx + (nx / nl) * (r + 0.02);
-      this.pos.z = bz + (nz / nl) * (r + 0.02);
+      // нормаль обратно в мировые оси
+      const wx = nx * b.cos - nz * b.sin;
+      const wz = nx * b.sin + nz * b.cos;
+      this.pos.x += wx * push;
+      this.pos.z += wz * push;
     }
 
     // вода: нельзя зайти, кроме мостов

@@ -153,6 +153,28 @@ export function boxInto(mb, cx, cy, cz, sx, sy, sz, color, info) {
   mb.quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, color, info);  // запад
 }
 
+/** Коробка, повёрнутая вокруг вертикали: дом стоит по своему пятну, а не по осям. */
+export function boxRotInto(mb, cx, cy, cz, sx, sy, sz, cos, sin, color, info) {
+  const hx = sx / 2, hz = sz / 2;
+  const y0 = cy - sy / 2, y1 = cy + sy / 2;
+  const wx = (lx, lz) => cx + lx * cos - lz * sin;
+  const wz = (lx, lz) => cz + lx * sin + lz * cos;
+  // обход углов в том же порядке, что у осевой коробки: (x0,z1), (x1,z1), (x1,z0), (x0,z0)
+  const px = [wx(-hx, hz), wx(hx, hz), wx(hx, -hz), wx(-hx, -hz)];
+  const pz = [wz(-hx, hz), wz(hx, hz), wz(hx, -hz), wz(-hx, -hz)];
+  // нормали наружу: +z, +x, -z, -x в локальных осях, повёрнутые в мир
+  const nx = [-sin, cos, sin, -cos];
+  const nz = [cos, sin, -cos, -sin];
+
+  mb.quad(px[0], y1, pz[0], px[1], y1, pz[1], px[2], y1, pz[2], px[3], y1, pz[3], 0, 1, 0, color, info);
+  mb.quad(px[3], y0, pz[3], px[2], y0, pz[2], px[1], y0, pz[1], px[0], y0, pz[0], 0, -1, 0, color, info);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    mb.quad(px[i], y0, pz[i], px[j], y0, pz[j], px[j], y1, pz[j], px[i], y1, pz[i],
+      nx[i], 0, nz[i], color, info);
+  }
+}
+
 export function mergeGeometries(geoms) {
   let total = 0;
   const hasColor = geoms.every((g) => g.getAttribute('color'));
