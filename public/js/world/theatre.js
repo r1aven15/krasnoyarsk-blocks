@@ -146,15 +146,15 @@ export function buildTheatre(x = THEATRE.x, z = THEATRE.z, angle = THEATRE_ANGLE
     for (let gx = x0; gx < x1 - 1e-6; gx += step) {
       for (let gz = z0; gz < z1 - 1e-6; gz += step) {
         const ax = Math.min(gx + step, x1), az = Math.min(gz + step, z1);
-        const v = (dx, dz) => [dx, ground(dx, dz) + 0.14, dz];
+        const v = (dx, dz) => [dx, ground(dx, dz) + 0.3, dz];
         quad(mb, v(gx, gz), v(gx, az), v(ax, az), v(ax, gz), color);
       }
     }
   };
   const PLAZA_X0 = FRONT + 8;
-  pave(PLAZA_X0, 142, -62, 62, 8, PAVE);
+  pave(PLAZA_X0, 142, -62, 62, 4, PAVE);
   for (const gx of [PLAZA_X0 + 26, PLAZA_X0 + 52, PLAZA_X0 + 78]) {
-    pave(gx, gx + 1.6, -62, 62, 8, PAVE_DARK);
+    pave(gx, gx + 1.6, -62, 62, 4, PAVE_DARK);
   }
 
   // стилобат с запасом вниз: на склоне театр не висит в воздухе
