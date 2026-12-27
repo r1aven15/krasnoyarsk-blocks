@@ -264,7 +264,7 @@ export class TouchControls {
   }
 
   blocked() {
-    for (const id of ['loading', 'menu', 'map', 'teleport', 'settings', 'help']) {
+    for (const id of ['loading', 'menu', 'map', 'teleport', 'settings', 'help', 'request']) {
       if (this.ui.isOpen(id)) {
         this.releaseAll();
         return true;
