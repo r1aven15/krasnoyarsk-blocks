@@ -80,8 +80,10 @@ function weld(graph, tolerance = 22) {
     const bx = Math.floor(p[0] / tolerance);
     const bz = Math.floor(p[1] / tolerance);
     let made = 0;
-    for (let dx = -1; dx <= 1 && made < 3; dx++) {
-      for (let dz = -1; dz <= 1 && made < 3; dz++) {
+    // перекрёсток — это 4–8 осей в одной точке: трёх сшивок мало,
+    // из-за них соседние улицы оставались разными компонентами графа
+    for (let dx = -1; dx <= 1 && made < 12; dx++) {
+      for (let dz = -1; dz <= 1 && made < 12; dz++) {
         for (const other of bucket.get(`${bx + dx}:${bz + dz}`) || []) {
           if (other === k) continue;
           const q = nodes.get(other);
@@ -104,6 +106,22 @@ function nearestNode(graph, x, z) {
     if (bestD < 36) break;
   }
   return best ? { key: best, dist: Math.sqrt(bestD) } : null;
+}
+
+/**
+ * Несколько ближайших узлов: ближайший по прямой может стоять за рекой или
+ * за забором, и маршрут к нему уходит в объезд на километры. Выбираем тот,
+ * до которого реально короче идти по улицам.
+ */
+function nearestNodes(graph, x, z, limit = 4, radius = 800) {
+  const out = [];
+  for (const [k, p] of graph.nodes) {
+    const d = Math.hypot(p[0] - x, p[1] - z);
+    if (d > radius) continue;
+    out.push({ key: k, dist: d });
+  }
+  out.sort((a, b) => a.dist - b.dist);
+  return out.slice(0, limit);
 }
 
 /** Двоичная куча — без неё A* на тысячах узлов заметно тормозит. */
@@ -233,13 +251,15 @@ export async function computeRoute(world, from, to, onProgress = () => {}) {
 
   // дороги в данных обрезаны по клеткам, поэтому дырки на стыках лечим
   // прогрессивно растущим допуском сшивки
-  for (const tolerance of [22, 60, 150]) {
+  for (const tolerance of [22, 45, 90, 180]) {
     const graph = buildGraph(chunks, tolerance);
     if (!graph.nodes.size) { last = { error: 'пусто', nodes: 0 }; continue; }
     a = nearestNode(graph, from[0], from[1]);
     b = nearestNode(graph, to[0], to[1]);
     if (!a || !b) { last = { error: 'нет узлов', nodes: graph.nodes.size }; continue; }
-    if (a.dist > 260 || b.dist > 260) {
+    // к цели можно подойти пешком по двору: достопримечательность часто стоит
+    // в стороне от улиц, и раньше маршрут к ней просто не строился
+    if (a.dist > 300 || b.dist > 800) {
       last = { error: 'далеко', a: Math.round(a.dist), b: Math.round(b.dist), nodes: graph.nodes.size };
       continue;
     }
@@ -249,6 +269,10 @@ export async function computeRoute(world, from, to, onProgress = () => {}) {
   }
 
   if (!path) return last || { error: 'не найдено' };
+
+  // последние метры до цели (и первые от игрока) — по прямой
+  if (b.dist > 20) path.push([to[0], to[1]]);
+  if (a.dist > 20) path.unshift([from[0], from[1]]);
 
   let length = 0;
   for (let i = 1; i < path.length; i++) {
