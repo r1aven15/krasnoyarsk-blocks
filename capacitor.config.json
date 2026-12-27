@@ -1,0 +1,13 @@
+{
+  "appId": "ru.krasnoyarsk.blocks",
+  "appName": "Красноярск",
+  "webDir": "public",
+  "server": {
+    "url": "https://r1aven15.github.io/krasnoyarsk-blocks/",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

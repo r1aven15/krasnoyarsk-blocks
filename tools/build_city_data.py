@@ -16,6 +16,7 @@ import json
 import math
 import os
 import sys
+import time
 from collections import defaultdict
 
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
@@ -299,11 +300,12 @@ def gz_write(path, payload):
 
 def expected_chunks():
     sys.path.insert(0, os.path.dirname(__file__))
-    from fetch_osm import BBOX, STEP
+    from fetch_osm import AREAS, STEP
 
-    rows = math.ceil((BBOX[2] - BBOX[0]) / STEP - 1e-9)
-    cols = math.ceil((BBOX[3] - BBOX[1]) / STEP - 1e-9)
-    return rows * cols
+    total = 0
+    for _name, (s, w, n, e), _prefix in AREAS:
+        total += math.ceil((n - s) / STEP - 1e-9) * math.ceil((e - w) / STEP - 1e-9)
+    return total
 
 
 def load_osm():
@@ -703,6 +705,8 @@ def make_map_png(buildings, roads, landuse, water_polys, meta):
     img.save(os.path.join(OUT, "map.png"), optimize=True)
     meta["map"] = {"minX": minx, "minZ": minz, "maxX": maxx, "maxZ": maxz, "scale": scale,
                    "w": img_w, "h": img_h}
+    # метка сборки: клиент по ней понимает, что кэш клеток устарел
+    meta["build"] = int(time.time())
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
     print("map.png", img_w, "x", img_h)

@@ -3,7 +3,7 @@
  * подтягиваются из кэша, когда он есть.
  */
 const SHELL = 'krs-shell-v1';
-const DATA = 'krs-data-v1';
+const DATA = 'krs-data-v2';
 const SHELL_FILES = [
   './',
   'index.html',
@@ -37,6 +37,30 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+
+  // meta.json — единственный файл данных, который читаем из сети: в нём метка
+  // сборки. Если она другая, старые клетки выбрасываем, иначе игрок ходит по
+  // городу, которого уже нет.
+  if (url.pathname.endsWith('/data/meta.json')) {
+    e.respondWith((async () => {
+      const cache = await caches.open(DATA);
+      try {
+        const res = await fetch(req);
+        if (!res.ok) throw new Error('нет сети');
+        const fresh = await res.clone().json().catch(() => null);
+        const old = await cache.match(req);
+        const prev = old ? await old.json().catch(() => null) : null;
+        if (prev && fresh && prev.build !== fresh.build) await caches.delete(DATA);
+        await (await caches.open(DATA)).put(req, res.clone());
+        return res;
+      } catch (err) {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        throw err;
+      }
+    })());
+    return;
+  }
 
   // данные клеток: сначала кэш (город не меняется на ходу), потом сеть
   if (url.pathname.includes('/data/')) {

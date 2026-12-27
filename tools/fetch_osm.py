@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Скачивание данных OpenStreetMap по Красноярску через Overpass API.
+"""Скачивание данных OpenStreetMap по Красноярску, Сосновоборску и Дивногорску.
 
-Каждый чанк сетки сохраняется в data/raw/chunk_<i>_<j>.json.
+Каждый чанк сетки сохраняется в data/raw/<префикс>_<i>_<j>.json.
 Повторный запуск докачивает только отсутствующие чанки.
+
+Области заданы отдельно, а не одним большим прямоугольником: между городами
+десятки километров тайги и полей, и качать их целиком незачем.
 """
 from __future__ import annotations
 
@@ -14,7 +17,20 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-BBOX = (55.915, 92.660, 56.112, 93.030)  # south, west, north, east
+# (имя области, bbox = south, west, north, east, префикс файлов)
+AREAS = [
+    # Красноярск: с севера Сосновоборск почти вплотную, край области — его окраина
+    ("kras", (55.915, 92.660, 56.112, 93.030), "chunk"),
+    # запад: Овсянка, Слизнево, Дивногорск по трассе и берегу Енисея
+    ("west", (55.930, 92.300, 56.040, 92.680), "chunk_w"),
+    # юго-западный край Дивногорска и плотина ГЭС
+    ("west2", (55.910, 92.235, 55.935, 92.315), "chunk_w2"),
+    # восточные окраины Красноярска: Солонцы, Дрокино
+    ("east", (56.090, 93.020, 56.170, 93.120), "chunk_e"),
+    # Сосновоборск (центр 56.121, 93.339)
+    ("sosnovo", (56.095, 93.300, 56.160, 93.415), "chunk_s"),
+]
+BBOX = AREAS[0][1]
 STEP = 0.040
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "raw")
 
@@ -48,8 +64,8 @@ QUERY = """[out:json][timeout:300];
 out geom;"""
 
 
-def chunks():
-    s, w, n, e = BBOX
+def area_chunks(name, bbox, prefix):
+    s, w, n, e = bbox
     i = 0
     lat = s
     while lat < n - 1e-9:
@@ -58,16 +74,21 @@ def chunks():
         j = 0
         while lon < e - 1e-9:
             lon2 = min(lon + STEP, e)
-            yield i, j, (round(lat, 6), round(lon, 6), round(lat2, 6), round(lon2, 6))
+            yield prefix, i, j, (round(lat, 6), round(lon, 6), round(lat2, 6), round(lon2, 6))
             lon = lon2
             j += 1
         lat = lat2
         i += 1
 
 
+def chunks():
+    for name, bbox, prefix in AREAS:
+        yield from area_chunks(name, bbox, prefix)
+
+
 def fetch(args):
-    i, j, bbox = args
-    path = os.path.join(OUT_DIR, f"chunk_{i}_{j}.json")
+    prefix, i, j, bbox = args
+    path = os.path.join(OUT_DIR, f"{prefix}_{i}_{j}.json")
     if os.path.exists(path) and os.path.getsize(path) > 64:
         return path, "cached", os.path.getsize(path)
     q = QUERY.format(s=bbox[0], w=bbox[1], n=bbox[2], e=bbox[3])

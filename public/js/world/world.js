@@ -67,27 +67,37 @@ export class World {
 
   cellsInRadius(px, pz, radius) {
     const out = [];
+    const map = this.meta && this.meta.map;
     const [c0, r0] = cellOf(px - radius, pz - radius);
     const [c1, r1] = cellOf(px + radius, pz + radius);
     for (let cx = c0; cx <= c1; cx++) {
       for (let cz = r0; cz <= r1; cz++) {
         const key = cellKey(cx, cz);
-        if (!this.available.has(key)) continue;
+        const known = this.available.has(key);
+        // клетки без данных (поля, лес) всё равно нужны: иначе там дыра до неба
+        if (!known && !this._inMap(cx, cz, map)) continue;
         const d = rectDist(px, pz, cx, cz);
-        if (d <= radius) out.push({ cx, cz, key, d });
+        if (d <= radius) out.push({ cx, cz, key, d, empty: !known });
       }
     }
     out.sort((a, b) => a.d - b.d);
     return out;
   }
 
-  _loadCell(cx, cz) {
+  /** Внутри ли клетка границ отснятой карты (по meta.map). */
+  _inMap(cx, cz, map) {
+    if (!map) return true;
+    const x0 = cx * CELL, z0 = cz * CELL;
+    return x0 + CELL > map.minX && x0 < map.maxX && z0 + CELL > map.minZ && z0 < map.maxZ;
+  }
+
+  _loadCell(cx, cz, empty = false) {
     const key = cellKey(cx, cz);
     if (this.cells.has(key)) return Promise.resolve();
     if (this.loading.has(key)) return this.loading.get(key);
     const promise = (async () => {
       try {
-        const data = await fetchJSON(`data/cells/${key}.json`);
+        const data = empty ? {} : await fetchJSON(`data/cells/${key}.json`);
         const cell = buildCell(data, cx, cz, this.meta, this.opts);
         this.scene.add(cell.group);
         this.satellite?.attach(cx, cz);
@@ -111,7 +121,7 @@ export class World {
     const worker = async () => {
       while (list.length) {
         const item = list.shift();
-        await this._loadCell(item.cx, item.cz);
+        await this._loadCell(item.cx, item.cz, item.empty);
         done++;
         onProgress(0.65 + 0.35 * (done / total), 'застройка');
       }
@@ -145,7 +155,7 @@ export class World {
     while (this.loading.size < 3 && this.queue.length) {
       const item = this.queue.shift();
       this.queued.delete(item.key);
-      this._loadCell(item.cx, item.cz);
+      this._loadCell(item.cx, item.cz, item.empty);
     }
   }
 
