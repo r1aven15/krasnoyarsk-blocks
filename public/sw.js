@@ -41,7 +41,7 @@ self.addEventListener('fetch', (e) => {
   // meta.json — единственный файл данных, который читаем из сети: в нём метка
   // сборки. Если она другая, старые клетки выбрасываем, иначе игрок ходит по
   // городу, которого уже нет.
-  if (url.pathname.endsWith('/data/meta.json')) {
+  if (/\/data\/meta\.json(\.gz)?$/.test(url.pathname)) {
     e.respondWith((async () => {
       const cache = await caches.open(DATA);
       try {
