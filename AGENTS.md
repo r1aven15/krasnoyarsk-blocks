@@ -156,3 +156,20 @@ npm run build-data   # пересобрать data/cells из сырых OSM-д�
   а нарисованные земля/landuse/дворы в этом режиме прячутся: `world.setSatellite(on)`,
   клавиша `K`. Под водой снимок топим на 6 м, чтобы русло закрывала поверхность реки.
   Тайлы кэшируются по клетке (LRU 40), параллельно качается не больше 4.
+
+## Скиллы агента
+
+В `.agents/skills/` лежат 12 скиллов, отобранных из «ТОП-50 скиллов для ИИ-агентов»
+под этот проект; полный список с обоснованием — в `.agents/skills/README.md`.
+Коротко, что брать в какую работу:
+
+- проверить результат в браузере — `webapp-testing` (наш основной способ: скриншоты
+  в headless Chromium со swiftshader);
+- интерфейс и HUD — `frontend-design`, проверка правил — `web-design-guidelines`;
+- найти причину бага (вода, мосты, маршрут, GPS) — `diagnosing-bugs`;
+- не раздувать код — `ponytail`;
+- перед словом «готово» — `verification-before-completion`;
+- ревью изменений — `code-review`; крупная работа — `wayfinder`;
+- в конце сессии — `handoff` (сжатый отчёт в `HANDOFF.md`).
+
+Их же копия лежит в `/workspace/project/.agents/skills` (проект krasnoyarsk-3d).
