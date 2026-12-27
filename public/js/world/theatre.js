@@ -238,7 +238,9 @@ export function buildTheatre(x = THEATRE.x, z = THEATRE.z, angle = THEATRE_ANGLE
 
   // ели по краю площади
   for (const [dx, dz, s] of [[58, -46, 1.0], [92, -42, 0.9], [64, 18, 0.95], [96, 12, 0.85], [46, -58, 0.8]]) {
-    fir(mb, dx, dz, ground(dx, dz), s);
+    const gy = ground(dx, dz);
+    boxInto(mb, dx, gy + 0.26, dz, 2.0, 0.52, 2.0, GRANITE_DARK); // гранитная лунка
+    fir(mb, dx, dz, gy + 0.5, s);
   }
 
   const group = new THREE.Group();
