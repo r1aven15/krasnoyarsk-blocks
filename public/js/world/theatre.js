@@ -133,7 +133,11 @@ function inscription(text) {
 export function buildTheatre(x = THEATRE.x, z = THEATRE.z, angle = THEATRE_ANGLE) {
   const mb = new MeshBuilder();
   const y0 = heightAt(x, z);
-  const ground = (dx, dz) => heightAt(x + dx, z + dz);
+  // группу крутят как group.rotation.y = -angle, поэтому высоту для мощения
+  // берём в мировых координатах — иначе плита уезжает с рельефа под газон
+  const cosA = Math.cos(-angle);
+  const sinA = Math.sin(-angle);
+  const ground = (dx, dz) => heightAt(x + dx * cosA + dz * sinA, z - dx * sinA + dz * cosA);
 
   const HALF_W = 41; // вдоль фасада
   const HALF_D = 31.5; // в глубину, фасад смотрит в +X — на площадь
@@ -146,7 +150,7 @@ export function buildTheatre(x = THEATRE.x, z = THEATRE.z, angle = THEATRE_ANGLE
     for (let gx = x0; gx < x1 - 1e-6; gx += step) {
       for (let gz = z0; gz < z1 - 1e-6; gz += step) {
         const ax = Math.min(gx + step, x1), az = Math.min(gz + step, z1);
-        const v = (dx, dz) => [dx, ground(dx, dz) + 0.3, dz];
+        const v = (dx, dz) => [dx, ground(dx, dz) + 0.22, dz];
         quad(mb, v(gx, gz), v(gx, az), v(ax, az), v(ax, gz), color);
       }
     }
