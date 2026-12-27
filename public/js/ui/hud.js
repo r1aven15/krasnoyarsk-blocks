@@ -46,6 +46,8 @@ export class UI {
       tpList: $('tp-list'),
       settings: $('settings'),
       map: $('map'),
+      route: $('route'),
+      gps: $('gps'),
       help: $('help'),
       hintbar: $('hintbar'),
       mmlabel: $('mmlabel'),

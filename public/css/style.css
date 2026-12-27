@@ -305,6 +305,72 @@ input[type="range"] {
 /* «спутник» стоит рядом с «найти меня» */
 .sat-btn { bottom: calc(72px + env(safe-area-inset-bottom)); }
 
+/* кнопка «маршрут» и плашка с расстоянием */
+.route-btn {
+  position: fixed;
+  left: calc(50% - 60px);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 16;
+  height: 40px;
+  padding: 0 14px 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+  font: 600 13px system-ui, sans-serif;
+  color: #cfe6f1;
+  background: rgba(14, 26, 33, 0.8);
+  border: 1px solid rgba(140, 200, 225, 0.28);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.route-btn svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.route-btn.on { color: #33e0c6; border-color: rgba(51, 224, 198, 0.6); }
+
+.route-chip {
+  position: fixed;
+  left: calc(50% - 60px);
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 13px;
+  border-radius: 16px;
+  pointer-events: auto;
+  font: 600 13px system-ui, sans-serif;
+  color: #04231f;
+  background: linear-gradient(180deg, #6ef0da, #33e0c6);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.route-chip button {
+  border: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(4, 35, 31, 0.16);
+  color: #04231f;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.route-from b { color: var(--text); }
+.route-status { min-height: 18px; margin: 6px 0 10px; font-size: 13px; color: #8fe6d6; }
+.route-status.err { color: #f08a7a; }
+.gps-status { margin: 10px 0 2px; font-size: 14px; color: var(--text); }
+.gps-status.err { color: #f08a7a; }
+.grid2 .wide2 { grid-column: 1 / -1; }
+
 /* ---------------------------------------------------------------- телефон */
 html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 #view { touch-action: none; }
@@ -500,6 +566,25 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 }
 
 @media (pointer: coarse) {
+  /* на телефоне «маршрут» встаёт третьим в верхний ряд: маршрут · где я · спутник */
+  .route-btn {
+    left: calc(50% - 74px);
+    top: calc(8px + env(safe-area-inset-top));
+    bottom: auto;
+    transform: translateX(-50%);
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .route-btn span { display: none; }
+  .route-chip {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+  }
   /* справа внизу живут кнопки действий: уводим «найти меня» наверх в центр */
   .gps-btn {
     right: auto;
@@ -528,7 +613,8 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 }
 
 /* поиск в телепорте и всплывающая строка статуса */
-#tp-search {
+#tp-search,
+#route-search {
   width: 100%;
   box-sizing: border-box;
   margin: 0 0 10px;
@@ -539,7 +625,10 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   color: #e8f2f0;
   font: inherit;
 }
-#tp-search:focus { outline: none; border-color: #7fd4c1; }
+#tp-search:focus,
+#route-search:focus { outline: none; border-color: #7fd4c1; }
+/* в панели маршрута поле поиска тянется на всю ширину диалога */
+#route-search { font-size: 16px; }
 .tp-results {
   display: flex;
   flex-direction: column;

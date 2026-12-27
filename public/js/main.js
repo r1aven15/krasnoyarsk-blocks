@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { World } from './world/world.js';
 import { Sky } from './world/sky.js';
 import { Player } from './player/player.js';
-import { UI } from './ui/hud.js';
+import { UI, TELEPORTS } from './ui/hud.js';
 import { MapView } from './ui/map.js';
 import { setupMobile, goFullscreen, syncRotateHint } from './ui/mobile.js';
 import { TouchControls, detectTouch } from './ui/touch.js';
@@ -36,6 +36,9 @@ renderer.toneMappingExposure = 0.86;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
+// туман тот же, что в шейдерах домов и дорог: земля на горизонте не должна
+// оставаться ярко-зелёной, когда город уже утонул в дымке
+scene.fog = new THREE.FogExp2(env.fogColor.getHex(), env.fogDensity);
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.3, 9000);
 scene.add(camera);
 
@@ -76,10 +79,12 @@ let touch = null;
 let started = false;
 let showLabels = true;
 let search = null;
+let routeSearch = null;
 let traffic = null;
 let routeMesh = null;
 let toastTimer = 0;
 let gps = null;
+let gpsWatchdog = 0;
 let satelliteOn = false;
 
 function toast(text, ms = 2600) {
@@ -92,6 +97,12 @@ function toast(text, ms = 2600) {
 }
 
 // ------------------------------------------------------------------ загрузка
+function handleStartQuery() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('gps')) setTimeout(() => openGps(), 600);
+  else if (q.has('route')) setTimeout(() => openRoute(), 600);
+}
+
 async function boot() {
   ui.setProgress(0.02, 'рельеф города');
   await loadTerrain();
@@ -128,6 +139,11 @@ async function boot() {
     search.clear();
   };
   search.onRoute = (item) => routeTo(item);
+  routeSearch = new Search(world, { box: 'route-search', list: 'route-results' });
+  routeSearch.items = search.items;
+  routeSearch.streets = search.streets;
+  routeSearch.onPick = (item) => routeTo(item);
+  setupRoutePanel();
   setupGps();
   setupSatellite();
 
@@ -240,6 +256,9 @@ function findFreeSpot(x, z) {
 }
 
 function clearRoute() {
+  showRouteChip(null);
+  routeStatus('');
+  document.getElementById('routebtn')?.classList.remove('on');
   if (mapView) mapView.setRoute(null);
   if (!routeMesh) return;
   scene.remove(routeMesh);
@@ -247,8 +266,44 @@ function clearRoute() {
   routeMesh = null;
 }
 
+function routeStatus(text, isError = false) {
+  const el = document.getElementById('route-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('err', !!isError);
+}
+
+function showRouteChip(text) {
+  const chip = document.getElementById('routechip');
+  const label = document.getElementById('routechip-text');
+  if (!chip || !label) return;
+  if (!text) { chip.classList.add('hidden'); return; }
+  label.textContent = text;
+  chip.classList.remove('hidden');
+}
+
+function routeFromLabel() {
+  const el = document.getElementById('route-place');
+  if (!el) return;
+  const street = world.nearestStreet(player.pos.x, player.pos.z, 160);
+  el.textContent = street || `${Math.round(player.pos.x)}, ${Math.round(player.pos.z)}`;
+}
+
+/** «Далеко» — не ошибка: цель просто стоит в стороне от улиц. */
+function routeErrorText(res) {
+  const a = Math.round(res.a ?? 0);
+  const b = Math.round(res.b ?? 0);
+  if (res.error === 'нет связи') {
+    return `до цели ${b} м, но пешеходной связи нет — попробуйте соседнюю улицу`;
+  }
+  if (res.error === 'далеко') return `цель в ${b} м от улиц, ближе ${a} м не подойти`;
+  if (res.error === 'пусто') return 'в этих краях нет данных об улицах';
+  return `маршрут не найден${res.error ? ` (${res.error})` : ''}`;
+}
+
 async function routeTo(item) {
   if (!search) return;
+  routeStatus('строю маршрут…', false);
   toast('строю маршрут…', 0);
   try {
     const from = [player.pos.x, player.pos.z];
@@ -256,8 +311,9 @@ async function routeTo(item) {
       toast(`строю маршрут… ${Math.round(p * 100)}%`, 0);
     });
     if (!res || !res.path || res.path.length < 2) {
-      const why = res && res.error ? ` (${res.error}${res.a != null ? `: ${res.a}/${res.b} м` : ''})` : '';
-      toast(`маршрут не найден${why}`, 4000);
+      const why = res ? routeErrorText(res) : 'маршрут не найден';
+      routeStatus(why, true);
+      toast(why, 4200);
       console.warn('route failed', res);
       return;
     }
@@ -267,12 +323,20 @@ async function routeTo(item) {
     if (mapView) mapView.setRoute(res.path);
     const km = res.length / 1000;
     const minutes = Math.max(1, Math.round(res.length / 80));
-    toast(`маршрут ${km < 1 ? `${Math.round(res.length)} м` : `${km.toFixed(1)} км`} · ${minutes} мин пешком`, 5200);
+    const distance = km < 1 ? `${Math.round(res.length)} м` : `${km.toFixed(1)} км`;
+    const summary = `${distance} · ${minutes} мин пешком до «${item.name}»`;
+    routeStatus(summary, false);
+    showRouteChip(summary);
+    document.getElementById('routebtn')?.classList.add('on');
+    toast(`маршрут ${distance} · ${minutes} мин пешком`, 5200);
     ui.hide('teleport');
+    ui.hide('route');
     search.clear();
+    routeSearch?.clear();
     if (!started) { started = true; ui.enterGame(); player.enabled = true; }
     player.lock();
   } catch (e) {
+    routeStatus('не удалось построить маршрут', true);
     toast('не удалось построить маршрут', 2600);
     console.warn('route', e);
   }
@@ -303,59 +367,153 @@ function setupSatellite() {
   btn.addEventListener('click', toggleSatellite);
 }
 
+function gpsStatus(text, isError = false) {
+  const el = document.getElementById('gps-status');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('err', !!isError);
+}
+
+function gpsCoordText(fix) {
+  const d = gps.describe();
+  const place = world.nearestStreet(fix.x, fix.z, 250);
+  const acc = d.accuracy > 40 ? ` · точность ±${d.accuracy} м` : '';
+  return `${d.coord}${place ? ` · ${place}` : ''}${acc}`;
+}
+
+function gpsApply(fix) {
+  gpsStatus(fix.inCity ? 'нашли вас' : 'вы за пределами собранной карты');
+  const coord = document.getElementById('gps-coord');
+  if (coord) coord.textContent = gpsCoordText(fix);
+  if (fix.inCity) {
+    teleport(fix.x, fix.z);
+    const street = world.nearestStreet(player.pos.x, player.pos.z, 160);
+    const d = gps.describe();
+    toast(`вы здесь${street ? `: ${street}` : ''}${d.accuracy > 60 ? `, точность ±${d.accuracy} м` : ''}`, 4200);
+    if (!started) { started = true; ui.enterGame(); player.enabled = true; }
+  }
+}
+
 function setupGps() {
   const btn = document.getElementById('gpsbtn');
   if (!btn) return;
   gps = new Gps({
     onChange: (fix) => {
+      clearTimeout(gpsWatchdog);
       btn.classList.remove('busy');
       btn.classList.add('on');
       if (mapView) mapView.setMe(fix);
-      const d = gps.describe();
-      if (!fix.inCity) toast(`вы вне карты города (${d.coord})`, 4000);
+      const coord = document.getElementById('gps-coord');
+      if (coord) coord.textContent = gpsCoordText(fix);
+      if (ui.isOpen('gps')) gpsStatus(fix.inCity ? 'нашли вас' : 'вы за пределами собранной карты');
     },
     onStatus: (text) => {
       btn.classList.remove('busy');
-      toast(`геолокация: ${text}`, 3600);
+      gpsStatus(text, true);
+      toast(`геолокация: ${text}`, 4000);
     },
   });
   btn.classList.remove('hidden');
-  btn.addEventListener('click', () => gpsFindMe(true));
+  btn.addEventListener('click', () => openGps());
+  document.getElementById('gps-refresh')?.addEventListener('click', () => {
+    gps.error = null;
+    gpsStatus('спрашиваю браузер…');
+    gps.start();
+  });
+  document.getElementById('gps-go')?.addEventListener('click', () => {
+    if (!gps.fix) { gpsStatus('сначала дождитесь координат', true); return; }
+    gpsApply(gps.fix);
+    ui.hide('gps');
+    player.lock();
+  });
+  document.getElementById('gps-from')?.addEventListener('click', () => {
+    ui.hide('gps');
+    if (gps.fix && gps.fix.inCity) {
+      teleport(gps.fix.x, gps.fix.z);
+      openRoute();
+    } else {
+      openRoute();
+    }
+  });
   if (!gps.available) {
     btn.title = 'браузер не умеет геолокацию';
     btn.classList.add('busy');
+    gpsStatus('этот браузер не умеет геолокацию', true);
     return;
   }
   if (IS_TOUCH) gps.start();
 }
 
-async function gpsFindMe(moveThere) {
-  if (!gps) return;
-  const btn = document.getElementById('gpsbtn');
-  if (!gps.fix && !gps.error) {
-    btn?.classList.add('busy');
-    toast('ищу ваше место…', 0);
-    gps.start();
+/** Панель «где я»: сразу объясняет, чего не хватает — разрешения или https. */
+async function openGps() {
+  ui.show('gps');
+  player.unlock();
+  const hint = document.getElementById('gps-coord');
+  if (hint && gps.fix) hint.textContent = gpsCoordText(gps.fix);
+  if (!window.isSecureContext) {
+    gpsStatus('нужен https: по http браузер геолокацию запрещает', true);
     return;
   }
-  if (gps.error) {
-    gps.error = null;
-    btn?.classList.add('busy');
-    gps.start();
+  if (gps.fix) { gpsStatus('координаты уже есть'); return; }
+  let state = 'prompt';
+  try {
+    state = (await navigator.permissions?.query({ name: 'geolocation' }))?.state || 'prompt';
+  } catch { /* Safari не умеет query — просто спрашиваем */ }
+  if (state === 'denied') {
+    gpsStatus('браузер запретил геолокацию: разрешите её в настройках сайта (замок в адресной строке) и нажмите «Искать заново»', true);
     return;
   }
-  const fix = gps.fix;
-  const d = gps.describe();
-  if (!moveThere) return;
-  if (!inCity(fix.x, fix.z)) {
-    toast(`вы вне собранной карты: ${d.coord}`, 4200);
-    return;
+  gpsStatus('спрашиваю браузер…');
+  gps.error = null;
+  gps.start();
+  // браузер может не ответить вовсе (нет датчика, включён режим экономии)
+  clearTimeout(gpsWatchdog);
+  gpsWatchdog = setTimeout(() => {
+    if (!gps.fix) {
+      gpsStatus('ответа нет: браузер не дал координаты. Разрешите геолокацию для сайта и нажмите «Искать заново»', true);
+    }
+  }, 12000);
+}
+
+/** Клавиша G: панель «где я» с текущим состоянием геолокации. */
+function gpsFindMe() {
+  openGps();
+}
+
+/** Панель маршрута: цель выбирается поиском или из списка популярных мест. */
+function openRoute() {
+  if (!routeSearch) return;
+  ui.show('route');
+  player.unlock();
+  routeFromLabel();
+  routeStatus(routeMesh ? 'маршрут уже проложен — выберите новую цель' : '');
+}
+
+function setupRoutePanel() {
+  document.getElementById('routebtn')?.addEventListener('click', openRoute);
+  document.getElementById('btn-route')?.addEventListener('click', () => {
+    ui.hide('menu');
+    openRoute();
+  });
+  document.getElementById('btn-gps')?.addEventListener('click', () => {
+    ui.hide('menu');
+    openGps();
+  });
+  document.getElementById('route-clear')?.addEventListener('click', () => {
+    clearRoute();
+    routeStatus('маршрут убран');
+  });
+  document.getElementById('routechip-x')?.addEventListener('click', () => clearRoute());
+
+  const list = document.getElementById('route-list');
+  if (!list) return;
+  for (const [name, lat, lon] of TELEPORTS) {
+    const [x, z] = latLonToWorld(lat, lon);
+    const btn = document.createElement('button');
+    btn.textContent = name;
+    btn.addEventListener('click', () => routeTo({ name, x, z }));
+    list.appendChild(btn);
   }
-  teleport(fix.x, fix.z);
-  const street = world.nearestStreet(player.pos.x, player.pos.z, 120);
-  const acc = d.accuracy > 60 ? `, точность ±${d.accuracy} м` : '';
-  toast(`вы здесь${street ? `: ${street}` : ''}${acc}`, 4200);
-  if (!started) { started = true; ui.enterGame(); player.enabled = true; }
 }
 
 function teleport(x, z) {
@@ -391,6 +549,31 @@ document.getElementById('mapcanvas').addEventListener('click', (e) => {
 });
 
 document.getElementById('mapclose').addEventListener('click', () => closeMap());
+
+// ------------------------------------------------------------------ установка
+// Chrome отдаёт beforeinstallprompt — держим событие, показываем кнопку в паузе
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  document.getElementById('btn-install')?.classList.remove('hidden');
+});
+document.getElementById('btn-install')?.addEventListener('click', async () => {
+  if (!installEvent) {
+    toast('на телефоне: меню браузера → «Добавить на главный экран»', 5200);
+    return;
+  }
+  installEvent.prompt();
+  const { outcome } = await installEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+  if (outcome === 'accepted') toast('приложение установлено', 3200);
+  installEvent = null;
+});
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
+  });
+}
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -439,7 +622,10 @@ window.addEventListener('keydown', (e) => {
       togglePanel('teleport');
       break;
     case 'KeyG':
-      gpsFindMe(true);
+      gpsFindMe();
+      break;
+    case 'KeyR':
+      togglePanel('route');
       break;
     case 'KeyK':
       toggleSatellite();
@@ -611,7 +797,7 @@ if (params.has('auto')) {
   }, 300);
 }
 
-boot().then(() => requestAnimationFrame(frame)).catch((e) => {
+boot().then(() => { handleStartQuery(); requestAnimationFrame(frame); }).catch((e) => {
   const el = document.getElementById('errlog');
   el.textContent += `\n[boot] ${e && (e.stack || e)}`;
   el.style.display = 'block';

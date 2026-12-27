@@ -18,12 +18,13 @@ function normalize(s) {
  * места и районы — из data/landmarks.json, который уже загружен миром.
  */
 export class Search {
-  constructor(world) {
+  // панелей поиска две (телепорт и маршрут), поэтому элементы передаются снаружи
+  constructor(world, { box = 'tp-search', list = 'tp-results' } = {}) {
     this.world = world;
     this.streets = [];
     this.items = [];
-    this.box = document.getElementById('tp-search');
-    this.list = document.getElementById('tp-results');
+    this.box = document.getElementById(box);
+    this.list = document.getElementById(list);
     this.onPick = null;
     this.onRoute = null;
     this._bind();
@@ -86,7 +87,7 @@ export class Search {
       go.addEventListener('click', () => this.onPick && this.onPick(item));
       row.appendChild(go);
 
-      if (item.kind !== 'district') {
+      if (this.onRoute && item.kind !== 'district') {
         const route = document.createElement('button');
         route.className = 'tp-route';
         route.title = 'Проложить пешеходный маршрут';

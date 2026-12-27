@@ -37,7 +37,10 @@ export class Gps {
         this.onChange(this.fix);
       },
       (err) => {
-        this.error = err.code === 1 ? 'нет разрешения на геолокацию' : 'спутники не отвечают';
+        const denied = err.code === 1;
+        this.error = denied
+          ? 'нет разрешения: нажмите замок в адресной строке → «Геолокация: разрешить», затем «Искать заново»'
+          : 'браузер не смог определить место — попробуйте ещё раз на улице';
         this.onStatus(this.error);
       },
       { enableHighAccuracy: true, maximumAge: 4000, timeout: 20000 },

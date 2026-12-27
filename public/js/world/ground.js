@@ -10,16 +10,17 @@ const FAR_EXTENT = 6000;
 const FAR_HOLE = 1000;
 const TEX_PERIOD = 80;
 
-function makeGroundTexture() {
-  // пиксельная трава: сетка 8×8 блоков по 10 м, без сглаживания
-  const blocks = 8;
-  const cell = 8;
+/**
+ * Пиксельная трава. Ближняя текстура — мелкие блоки в пиксель, дальняя —
+ * крупная и мягкая: иначе на горизонте сетка 10×10 м превращается в рябь.
+ * Палитра нарочно низкоконтрастная: резкие пятна читались как «шахматка».
+ */
+function makeGroundTexture(blocks, cell, colors, { smooth = false } = {}) {
   const size = blocks * cell;
   const cv = document.createElement('canvas');
   cv.width = size;
   cv.height = size;
   const ctx = cv.getContext('2d');
-  const colors = ['#39662f', '#4d7d3c', '#315c28', '#568a3f', '#416c33', '#487539'];
   let seed = 987654321;
   const rnd = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -27,27 +28,43 @@ function makeGroundTexture() {
   };
   for (let by = 0; by < blocks; by++) {
     for (let bx = 0; bx < blocks; bx++) {
-      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)];
+      // полосы полей поперёк клетки — трава перестаёт быть шахматкой
+      const stripe = (by % 3 === 0) ? 1 : 0;
+      const idx = Math.min(colors.length - 1, Math.floor(rnd() * colors.length * 0.7) + stripe);
+      ctx.fillStyle = colors[idx];
       ctx.fillRect(bx * cell, by * cell, cell, cell);
     }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.magFilter = smooth ? THREE.LinearFilter : THREE.NearestFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
+const NEAR_COLORS = ['#3d6a32', '#446f36', '#3a6430', '#4a7539', '#416b34', '#48713a'];
+const FAR_COLORS = ['#40693a', '#476f3f', '#3c6337', '#4b7341'];
+
 // свет вклеен в цвет вершин (scene lights настроены под собственные шейдеры
 // и в Lambert пересвечивают землю до плоского пятна)
 export const GROUND_MAT = new THREE.MeshBasicMaterial({
   color: 0xffffff,
-  map: makeGroundTexture(),
+  map: makeGroundTexture(8, 8, NEAR_COLORS),
   vertexColors: true,
+  fog: true,
 });
+
+// дальний план: крупные пятна и мягкая фильтрация, туман гасит горизонт
+const FAR_MAT = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  map: makeGroundTexture(4, 8, FAR_COLORS, { smooth: true }),
+  vertexColors: true,
+  fog: true,
+});
+const FAR_TEX_PERIOD = TEX_PERIOD * 3;
 // подложка уходит назад по глубине: иначе с высоты она перекрывает дороги и парки
 GROUND_MAT.polygonOffset = true;
 GROUND_MAT.polygonOffsetFactor = 4;
@@ -62,6 +79,13 @@ const HIGH_COLOR = new THREE.Color(0xd8d8c8);
  * Цвет земли: низины светлее, склоны в охру, высокие места светлее.
  * Солнце вклеено в цвет — иначе ровный ambient съедает рельеф.
  */
+function macro(x, z) {
+  // плавная «пятнистость» с периодом ~230 м: сбивает повтор текстуры
+  const a = Math.sin(x * 0.0043 + Math.cos(z * 0.0031) * 1.7);
+  const b = Math.sin(z * 0.0051 - Math.cos(x * 0.0037) * 1.3);
+  return 1 + (a + b) * 0.028;
+}
+
 function shade(x, z, color, n) {
   const slope = slopeAt(x, z);
   const h = heightAt(x, z);
@@ -69,7 +93,7 @@ function shade(x, z, color, n) {
   color.lerp(STEEP_COLOR, Math.min(0.85, slope * 4));
   if (h > 260) color.lerp(HIGH_COLOR, Math.min(0.5, (h - 260) / 380));
   const sun = Math.max(0, n[0] * env.sunDir.x + n[1] * env.sunDir.y + n[2] * env.sunDir.z);
-  color.multiplyScalar(0.80 + 0.36 * sun);
+  color.multiplyScalar((0.80 + 0.36 * sun) * macro(x, z));
   return color;
 }
 
@@ -147,7 +171,7 @@ export function buildCellGround(cx, cz) {
  */
 export class FarTerrain {
   constructor(scene) {
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), GROUND_MAT);
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), FAR_MAT);
     this.mesh.name = 'far-ground';
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
@@ -189,7 +213,7 @@ export class FarTerrain {
         nrm.push(nn[0], nn[1], nn[2]);
         shade(x, z, color, nn);
         col.push(color.r, color.g, color.b);
-        uv.push(x / TEX_PERIOD, z / TEX_PERIOD);
+        uv.push(x / FAR_TEX_PERIOD, z / FAR_TEX_PERIOD);
       }
     }
 

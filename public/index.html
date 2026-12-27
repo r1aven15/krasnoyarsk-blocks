@@ -9,6 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1116'/%3E%3Crect x='6' y='14' width='9' height='10' fill='%23c2a878'/%3E%3Crect x='17' y='9' width='9' height='15' fill='%238fa3b5'/%3E%3Crect x='6' y='24' width='20' height='2' fill='%233f7d34'/%3E%3C/svg%3E">
 <title>Кубический Красноярск — пиксельный город 1:1</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
@@ -52,6 +54,14 @@
     <kbd>G</kbd> я здесь · <kbd>K</kbd> спутник · <kbd>H</kbd> помощь
   </div>
   <div class="crosshair"></div>
+  <button id="routebtn" class="route-btn" type="button" title="Маршрут (R)" aria-label="Построить маршрут">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18.4" r="2.4"/><circle cx="18" cy="5.6" r="2.4"/><path d="M8.3 17.2h5.4a3 3 0 0 0 0-6H10a3 3 0 0 1 0-6h5.6"/></svg>
+    <span>маршрут</span>
+  </button>
+  <div id="routechip" class="route-chip hidden">
+    <span id="routechip-text">—</span>
+    <button id="routechip-x" type="button" aria-label="Убрать маршрут">×</button>
+  </div>
   <button id="satbtn" class="gps-btn sat-btn hidden" type="button" title="Спутниковая подложка (K)" aria-label="Спутниковая подложка">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="6.6" width="17.2" height="11.6" rx="1.6"/><path d="M7.4 6.6v11.6M3.4 12.2h17.2"/></svg>
   </button>
@@ -78,10 +88,13 @@
     <button class="primary" id="resume">Продолжить прогулку</button>
     <div class="grid2">
       <button id="btn-teleport">Телепорт <kbd>T</kbd></button>
+      <button id="btn-route">Маршрут <kbd>R</kbd></button>
+      <button id="btn-gps">Где я <kbd>G</kbd></button>
       <button id="btn-map">Карта <kbd>M</kbd></button>
       <button id="btn-help">Помощь <kbd>H</kbd></button>
       <button id="btn-settings">Настройки <kbd>O</kbd></button>
     </div>
+    <button id="btn-install" class="hidden">Установить приложение на устройство</button>
     <p class="muted small">Данные: © участники OpenStreetMap (ODbL)</p>
   </div>
 </div>
@@ -93,6 +106,39 @@
     <div id="tp-results" class="tp-results hidden"></div>
     <div class="tp-grid" id="tp-list"></div>
     <button class="close" data-close="teleport">Закрыть</button>
+  </div>
+</div>
+
+<div id="route" class="overlay hidden">
+  <div class="dialog wide">
+    <h2>Маршрут</h2>
+    <p class="muted small route-from">идём отсюда: <b id="route-place">—</b></p>
+    <input id="route-search" type="search" placeholder="Куда идём? улица, дом или место" autocomplete="off">
+    <div id="route-results" class="tp-results hidden"></div>
+    <div class="tp-grid" id="route-list"></div>
+    <p class="route-status" id="route-status"></p>
+    <div class="grid2">
+      <button id="route-clear">Убрать маршрут</button>
+      <button class="close" data-close="route">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div id="gps" class="overlay hidden">
+  <div class="dialog">
+    <h2>Где я</h2>
+    <p class="muted small">Геолокация работает только по https и с разрешением браузера.
+      На компьютере место определяется по Wi-Fi — точность обычно 50–2000 м.
+      Если ссылка открыта внутри Telegram, VK или другого приложения, геолокация там
+      часто запрещена — откройте её в Chrome или Safari.</p>
+    <p class="gps-status" id="gps-status">ещё не спрашивали</p>
+    <p class="muted small" id="gps-coord"></p>
+    <div class="grid2">
+      <button id="gps-refresh">Искать заново</button>
+      <button id="gps-go">Перейти на место</button>
+      <button id="gps-from" class="wide2">Маршрут отсюда</button>
+    </div>
+    <button class="close" data-close="gps">Закрыть</button>
   </div>
 </div>
 
