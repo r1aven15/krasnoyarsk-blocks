@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from '../core/terrain.js';
 import { mergeGeometries } from './gfx.js';
 import { buildChapel, isChapel } from './chapel.js';
+import { buildTheatre, isTheatre } from './theatre.js';
 
 const GOLD = 0xd9b45c;
 const WHITE_STONE = 0xe6e0d2;
@@ -77,7 +78,10 @@ export class Landmarks {
       const x = poi.x, z = poi.z;
       const h = poi.h || 0;
 
-      if (isChapel(poi)) {
+      if (isTheatre(poi)) {
+        // рукотворная модель: вестибюль за стеклом, барабан зала, сцена, площадь
+        this.group.add(buildTheatre(x, z));
+      } else if (isChapel(poi)) {
         // рукотворная модель: восьмерик под зелёным шатром, площадка, лестница
         this.group.add(buildChapel(x, z));
       } else if (kind === 'church') {

@@ -60,6 +60,7 @@ export class RequestPanel {
     $('req-text').addEventListener('input', () => this._saveDraft());
 
     $('req-files').addEventListener('change', (e) => this._addPhotos([...e.target.files]));
+    $('req-share').addEventListener('click', () => this._share());
     $('req-send').addEventListener('click', () => this._send());
     $('req-save').addEventListener('click', () => this._download());
   }
@@ -251,24 +252,82 @@ export class RequestPanel {
     }
   }
 
-  _download() {
+  _payload() {
     const [x, z] = this.getPos();
     const [lat, lon] = worldToLatLon(x, z);
-    const payload = {
+    return {
       address: $('req-addr').value.trim(),
       text: $('req-text').value.trim(),
       pos: [Math.round(x), Math.round(z)],
       latlon: [Number(lat.toFixed(6)), Number(lon.toFixed(6))],
       photos: this.photos.map((p) => ({ name: p.name, dataUrl: p.dataUrl })),
     };
+  }
+
+  _fileName(payload) {
+    const safe = payload.address.replace(/[^\wа-яА-ЯёЁ -]/g, '').trim() || 'место';
+    return `заявка-${safe}.json`;
+  }
+
+  _download() {
+    const payload = this._payload();
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `заявка-${payload.address.replace(/[^\wа-яА-ЯёЁ -]/g, '').trim() || 'место'}.json`;
+    a.download = this._fileName(payload);
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     this._setState('файл со фото скачан — его можно приложить к заявке или прислать в чат');
   }
+
+  /** Без аккаунта и токена: системное «Поделиться» с фото и файлом заявки. */
+  _share() {
+    const payload = this._payload();
+    if (!payload.address) {
+      this._setState('без адреса не разберусь, куда это — впишите улицу и дом');
+      $('req-addr').focus();
+      return;
+    }
+    const files = this.photos.map((photo, i) => new File(
+      [dataUrlBlob(photo.dataUrl)], `фото-${i + 1}.jpg`, { type: 'image/jpeg' },
+    ));
+    files.push(new File([JSON.stringify(payload, null, 1)], this._fileName(payload),
+      { type: 'application/json' }));
+    const text = [
+      'Заявка: улучшить место в «Кубическом Красноярске»',
+      `Адрес: ${payload.address}`,
+      `Точка: ${payload.latlon[0]}, ${payload.latlon[1]}`,
+      payload.text ? `Что сделать: ${payload.text}` : '',
+      `Вложений: ${this.photos.length} фото + файл заявки`,
+    ].filter(Boolean).join('\n');
+
+    if (!navigator.canShare || !navigator.canShare({ files })) {
+      this._download();
+      navigator.clipboard?.writeText(text).catch(() => {});
+      this._setState('телефон не умеет делиться файлами — заявка скачана и текст скопирован, пришлите их мне в чат');
+      return;
+    }
+    navigator.share({ files, text, title: payload.address }).then(
+      () => {
+        this._setState('ушло — спасибо! заявку разберу в следующей сессии');
+        this.toast('Заявка отправлена');
+      },
+      (e) => {
+        if (e?.name === 'AbortError') this._setState('отправка отменена — можно попробовать снова');
+        else this._setState(`не вышло поделиться: ${String(e?.message || e).slice(0, 90)} — скачайте файлом`);
+      },
+    );
+  }
+}
+
+/** data-url → Blob без ожидания сети: «Поделиться» должно стартовать из жеста. */
+function dataUrlBlob(dataUrl) {
+  const [head, body] = dataUrl.split(',');
+  const mime = head.slice(5, head.indexOf(';'));
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime || 'image/jpeg' });
 }
 
 /** Ответ GitHub приходит с json-ошибкой: достаём сообщение, остальное не показываем. */

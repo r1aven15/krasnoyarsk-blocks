@@ -6,6 +6,7 @@ import { CHAPEL } from './chapel.js';
 import { WHEEL } from './roev.js';
 import { BKZ } from './bkz.js';
 import { ARENA } from './yarygin.js';
+import { THEATRE } from './theatre.js';
 
 const BUILDING_MAT = makeFacadeMaterial();
 
@@ -93,6 +94,14 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
     if (Math.hypot(ccx - BKZ.x, ccz - BKZ.z) < 62) continue;
     if (Math.hypot(ccx - ARENA.x, ccz - ARENA.z) < 95) continue;
+    // театр целиком рисует рукотворная модель, но стены должны остаться непроходимыми
+    if (Math.hypot(ccx - THEATRE.x, ccz - THEATRE.z) < 56) {
+      colliders.push({
+        cx: bcx, cz: bcz, w: w0, d: d0, cos, sin, minx, maxx, minz, maxz,
+        h: Math.max(STEP, Math.round(height / STEP) * STEP), ground: heightAt(bcx, bcz),
+      });
+      continue;
+    }
 
     const w = w0;
     const d = d0;
