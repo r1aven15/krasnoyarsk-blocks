@@ -11,8 +11,9 @@ let carGeo = null;
 
 function geometry() {
   if (carGeo) return carGeo;
-  const body = paint(new THREE.BoxGeometry(4.3, 0.95, 1.85).translate(0, 0.72, 0), new THREE.Color(0xffffff));
-  const cabin = paint(new THREE.BoxGeometry(2.3, 0.75, 1.7).translate(-0.25, 1.55, 0), new THREE.Color(0x9aa4ad));
+  // нос машины смотрит в +Z: поворот считается как atan2(dx, dz) по всему коду
+  const body = paint(new THREE.BoxGeometry(1.85, 0.95, 4.3).translate(0, 0.72, 0), new THREE.Color(0xffffff));
+  const cabin = paint(new THREE.BoxGeometry(1.7, 0.75, 2.3).translate(0, 1.55, -0.25), new THREE.Color(0x9aa4ad));
   carGeo = mergeGeometries([body, cabin]);
   return carGeo;
 }
@@ -71,6 +72,7 @@ export class Traffic {
     scene.add(this.mesh);
     this.cars = [];
     this.capacity = capacity;
+    this.density = 1;
     this.timer = 0;
     this._dummy = new THREE.Object3D();
     this._col = new THREE.Color();
@@ -91,7 +93,7 @@ export class Traffic {
     for (const car of this.cars) car.dead = true;
     this.cars.length = 0;
 
-    const want = Math.min(this.capacity, 70);
+    const want = Math.min(this.capacity, Math.round(70 * this.density));
     let guard = 0;
     while (this.cars.length < want && guard++ < want * 40) {
       const segs = this._segments[Math.floor(Math.random() * this._segments.length)];
@@ -125,8 +127,14 @@ export class Traffic {
       if (car.t < 0) car.t += 1;
       const x = car.x1 + (car.x2 - car.x1) * car.t;
       const z = car.z1 + (car.z2 - car.z1) * car.t;
-      const a = Math.atan2((car.x2 - car.x1) * car.dir, (car.z2 - car.z1) * car.dir);
-      dummy.position.set(x, heightAt(x, z) + 0.33, z);
+      const fx = ((car.x2 - car.x1) / car.len) * car.dir;
+      const fz = ((car.z2 - car.z1) / car.len) * car.dir;
+      // каждое направление едет по своей полосе, иначе встречные проходят сквозь
+      const off = 1.9;
+      const px2 = x + fz * off;
+      const pz2 = z - fx * off;
+      const a = Math.atan2(fx, fz);
+      dummy.position.set(px2, heightAt(px2, pz2) + 0.33, pz2);
       dummy.rotation.set(0, a, 0);
       dummy.updateMatrix();
       this.mesh.setMatrixAt(n, dummy.matrix);

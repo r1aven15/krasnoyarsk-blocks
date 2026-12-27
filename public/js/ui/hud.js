@@ -71,6 +71,7 @@ export class UI {
     this.onResume = null;
     this.onMapClose = null;
     this.onMapOpen = null;
+    this.onRequest = null;
 
     this._buildTeleports();
     this._bind();
@@ -102,6 +103,10 @@ export class UI {
     $('btn-map').addEventListener('click', () => { this.hide('menu'); if (this.onMapOpen) this.onMapOpen(); });
     $('btn-help').addEventListener('click', () => { this.hide('menu'); this.show('help'); });
     $('btn-settings').addEventListener('click', () => { this.hide('menu'); this.show('settings'); });
+    $('btn-request').addEventListener('click', () => {
+      this.hide('menu');
+      if (this.onRequest) this.onRequest();
+    });
 
     const bindSlider = (id, out, fmt, cb) => {
       const input = $(id);
@@ -118,6 +123,7 @@ export class UI {
       's-trees': bindSlider('s-trees', 'o-trees', (v) => `${v}%`),
       's-fov': bindSlider('s-fov', 'o-fov', (v) => `${v}°`),
       's-sens': bindSlider('s-sens', 'o-sens', (v) => `${v}%`),
+      's-cars': bindSlider('s-cars', 'o-cars', (v) => (v ? `${v}%` : 'выкл')),
       's-time': bindSlider('s-time', 'o-time', (v) => `${v}×`),
     };
   }

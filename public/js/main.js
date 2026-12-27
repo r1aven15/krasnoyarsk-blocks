@@ -3,6 +3,7 @@ import { World } from './world/world.js';
 import { Sky } from './world/sky.js';
 import { Player } from './player/player.js';
 import { UI, TELEPORTS } from './ui/hud.js';
+import { RequestPanel } from './ui/request.js';
 import { MapView } from './ui/map.js';
 import { setupMobile, goFullscreen, syncRotateHint } from './ui/mobile.js';
 import { TouchControls, detectTouch } from './ui/touch.js';
@@ -65,7 +66,7 @@ const refSmall = DEBUG ? new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THRE
 if (refBig) { refBig.position.set(0, 15, 0); scene.add(refBig); }
 if (refSmall) { refSmall.position.set(12, 1.5, 0); scene.add(refSmall); }
 const player = new Player(camera, world, canvas);
-if (DEBUG) window.__game = { scene, camera, player, world, THREE };
+if (DEBUG) window.__game = { scene, camera, player, world, THREE, get traffic() { return traffic; } };
 player.touchMode = IS_TOUCH;
 
 const [SPAWN_X, SPAWN_Z] = latLonToWorld(56.0136, 92.8724);
@@ -81,6 +82,18 @@ let showLabels = true;
 let search = null;
 let routeSearch = null;
 let traffic = null;
+let requestPanel = null;
+
+/** Ближайший адрес из индекса — чтобы не заставлять человека искать улицу руками. */
+function nearestAddress(x, z, limit = 140) {
+  let best = null;
+  for (const item of search?.items || []) {
+    if (item.kind !== 'address') continue;
+    const dist = Math.hypot(item.x - x, item.z - z);
+    if (!best || dist < best.dist) best = { name: item.name, dist };
+  }
+  return best && best.dist <= limit ? best : null;
+}
 let routeMesh = null;
 let toastTimer = 0;
 let gps = null;
@@ -139,6 +152,13 @@ async function boot() {
     search.clear();
   };
   search.onRoute = (item) => routeTo(item);
+  requestPanel = new RequestPanel({
+    getPos: () => [player.pos.x, player.pos.z],
+    findAddress: nearestAddress,
+    toast,
+  });
+  ui.onRequest = () => requestPanel.show();
+
   routeSearch = new Search(world, { box: 'route-search', list: 'route-results' });
   routeSearch.items = search.items;
   routeSearch.streets = search.streets;
@@ -233,6 +253,7 @@ ui.onSetting = (id, value) => {
   else if (id === 's-trees') { world.opts.trees = value; world.reloadAll(); }
   else if (id === 's-fov') { camera.fov = value; camera.updateProjectionMatrix(); }
   else if (id === 's-sens') player.sensitivity = value / 100;
+  else if (id === 's-cars') { if (traffic) traffic.density = value / 100; }
   else if (id === 's-time') sky.speed = value;
 };
 

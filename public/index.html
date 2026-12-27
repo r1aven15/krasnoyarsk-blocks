@@ -93,6 +93,7 @@
       <button id="btn-map">Карта <kbd>M</kbd></button>
       <button id="btn-help">Помощь <kbd>H</kbd></button>
       <button id="btn-settings">Настройки <kbd>O</kbd></button>
+      <button id="btn-request" class="wide2">Улучшить место</button>
     </div>
     <button id="btn-install" class="hidden">Установить приложение на устройство</button>
     <p class="muted small">Данные: © участники OpenStreetMap (ODbL)</p>
@@ -157,10 +158,49 @@
     <label>Чувствительность мыши <output id="o-sens"></output>
       <input type="range" id="s-sens" min="20" max="250" step="5">
     </label>
+    <label>Машины на улицах <output id="o-cars"></output>
+      <input type="range" id="s-cars" min="0" max="100" step="10">
+    </label>
     <label>Скорость времени <output id="o-time"></output>
       <input type="range" id="s-time" min="0" max="600" step="10">
     </label>
     <button class="close" data-close="settings">Готово</button>
+  </div>
+</div>
+
+<div id="request" class="overlay hidden">
+  <div class="dialog wide req">
+    <h2>Улучшить место</h2>
+    <p class="muted">Дом, двор или улица, которые в игре не похожи на настоящие.
+      Впишите адрес, скажите что не так и приложите фото — по ним перестрою.</p>
+    <label>Адрес
+      <input id="req-addr" type="text" placeholder="проспект Мира 100" autocomplete="off">
+    </label>
+    <button id="req-here" class="ghost" type="button">Взять отсюда — <span id="req-here-label">…</span></button>
+    <label>Что улучшить
+      <textarea id="req-text" rows="3" placeholder="Дом девятиэтажный, фасад бежевый, кровля скатная, на первом этаже аптека"></textarea>
+    </label>
+    <label>Фотографии
+      <input id="req-files" type="file" accept="image/*" multiple>
+    </label>
+    <p class="muted small">до 6 штук: общий вид, фасад с улицы, двор. С телефона можно снять сразу камерой.</p>
+    <div id="req-thumbs" class="req-thumbs"></div>
+    <details class="req-token">
+      <summary>Отправить сразу, без формы GitHub</summary>
+      <label>Токен GitHub — хранится только в этом браузере
+        <input id="req-token" type="password" placeholder="github_pat_…" autocomplete="off">
+      </label>
+      <p class="muted small">Токен нужен, чтобы приложение само загрузило фото в репозиторий и открыло
+        заявку. Создайте fine-grained token: только этот репозиторий, права
+        <b>Contents</b> и <b>Issues</b> — read and write. Без токена заявка откроется
+        в форме GitHub, фото прикрепите там.</p>
+    </details>
+    <div class="req-actions">
+      <button class="primary" id="req-send" type="button">Отправить заявку</button>
+      <button id="req-save" type="button">Скачать файлом</button>
+    </div>
+    <p class="req-state" id="req-state"></p>
+    <button class="close" data-close="request">Закрыть</button>
   </div>
 </div>
 
@@ -208,7 +248,8 @@
       <span>джойстик в левой части экрана — идти (дальше от центра — бег) · свайп по
         экрану — осмотреться · кнопки справа — бег, прыжок, полёт · кнопки сверху —
         меню, карта, телепорт · прицел сверху — «я здесь» по GPS · рядом —
-        спутниковая подложка</span>
+        спутниковая подложка · в меню «Улучшить место» — прислать фото и адрес
+        на перестройку</span>
     </div>
     <button class="close" data-close="help">Закрыть</button>
   </div>
