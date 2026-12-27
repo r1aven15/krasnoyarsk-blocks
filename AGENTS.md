@@ -174,3 +174,17 @@ npm run build-data   # пересобрать data/cells из сырых OSM-д�
 - в конце сессии — `handoff` (сжатый отчёт в `HANDOFF.md`).
 
 Их же копия лежит в `/workspace/project/.agents/skills` (проект krasnoyarsk-3d).
+
+## Правки мест по фотографиям
+
+`data/overrides/<cx>_<cz>.json` — слой ручных правок поверх OSM. Сборка читает
+его в `load_overrides()` → `apply_overrides()` до `clearance_pass()`, поэтому
+дом из правки не отъезжает от дороги, но асфальт под ним по-прежнему режется.
+Записи домов: `[spec, h*10, kindIdx, seed, roofIdx, facade, roofColor, addrIdx]`,
+где `spec = [cx*10, cz*10, w*10, d*10, angle*100]`, `addrIdx` — индекс в
+`cell["addr"]`, а не в `cell["names"]` (на этом легко обжечься).
+
+Заявка жителя → `python3 tools/place_patch.py "<адрес>"` (находит дом, кладёт
+заготовку) → заполнить `ops` → `python3 tools/build_city_data.py`.
+Формат и правила — `docs/CONTRIBUTE.md`, форма заявки —
+`.github/ISSUE_TEMPLATE/place.yml`, метка `место`.
