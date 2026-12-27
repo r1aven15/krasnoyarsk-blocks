@@ -292,12 +292,32 @@ def explode_polygons(geom):
     return []
 
 
+def gz_write(path, payload):
+    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
+        f.write(payload.encode("utf-8"))
+
+
+def expected_chunks():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from fetch_osm import BBOX, STEP
+
+    rows = math.ceil((BBOX[2] - BBOX[0]) / STEP - 1e-9)
+    cols = math.ceil((BBOX[3] - BBOX[1]) / STEP - 1e-9)
+    return rows * cols
+
+
 def load_osm():
     seen = set()
     elements = []
     files = sorted(glob.glob(os.path.join(RAW, "chunk_*.json")))
     if not files:
         raise SystemExit("нет data/raw — сначала запусти tools/fetch_osm.py")
+    want = expected_chunks()
+    if len(files) < want:
+        raise SystemExit(
+            f"выгрузка OSM неполная: {len(files)} чанков из {want}. "
+            "Запусти tools/fetch_osm.py — он докачает недостающие, иначе город потеряет районы"
+        )
     for path in files:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -572,8 +592,7 @@ def main():
             continue
         written_keys.append([cx, cz])
         path = os.path.join(OUT, "cells", f"{cx}_{cz}.json.gz")
-        with gzip.open(path, "wt", encoding="utf-8") as f:
-            json.dump(cell, f, ensure_ascii=False, separators=(",", ":"))
+        gz_write(path, json.dumps(cell, ensure_ascii=False, separators=(",", ":")))
         written += 1
 
     water = []
@@ -582,8 +601,7 @@ def main():
         holes = [[[round(x, 1), round(z, 1)] for x, z in h.coords[:-1]] for h in p.interiors]
         if len(ring) >= 3:
             water.append([ring, holes])
-    with gzip.open(os.path.join(OUT, "water.json.gz"), "wt", encoding="utf-8") as f:
-        json.dump({"polys": water}, f, separators=(",", ":"))
+    gz_write(os.path.join(OUT, "water.json.gz"), json.dumps({"polys": water}, separators=(",", ":")))
 
     landmarks = [{"n": n, "k": k, "x": round(x, 1), "z": round(z, 1), "h": round(h, 1)}
                  for x, z, k, n, h in pois]
@@ -616,6 +634,17 @@ def main():
     }
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
+
+    previous = os.path.join(OUT, "meta.json")
+    if os.path.exists(previous):
+        with open(previous, encoding="utf-8") as f:
+            was = json.load(f).get("stats", {}).get("buildings")
+        now = len(buildings)
+        if was and now < was * 0.9:
+            raise SystemExit(
+                f"зданий стало {now} вместо {was} — похоже на неполную выгрузку OSM; "
+                "сборка отменена"
+            )
 
     print(json.dumps(meta["stats"], ensure_ascii=False))
     make_map_png(buildings, roads, landuse, water_polys, meta)
