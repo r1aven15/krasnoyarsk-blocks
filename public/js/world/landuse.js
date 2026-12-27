@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshBuilder, polygonInto } from './gfx.js';
 import { makeFlatMaterial } from '../core/materials.js';
+import { hasWaterMask, isWater } from '../core/watermask.js';
 
 const FLAT_MAT = makeFlatMaterial({ offset: 2 });
 
@@ -29,6 +30,25 @@ const COLORS = {
   playground: [0x4a5a3a, 0.022],
 };
 
+/** Полигон лежит в основном на воде? Вершины обманывают на крупных пятнах. */
+function mostlyWater(ring) {
+  const n = ring.length / 2;
+  let cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) { cx += ring[i * 2]; cz += ring[i * 2 + 1]; }
+  cx /= n; cz /= n;
+  let wet = 0, dry = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    for (let t = 1; t <= 2; t++) {
+      const k = t / 3;
+      const sx = cx + (ring[i * 2] - cx) * k + (ring[j * 2] - cx) * (1 - k) * 0.5;
+      const sz = cz + (ring[i * 2 + 1] - cz) * k + (ring[j * 2 + 1] - cz) * (1 - k) * 0.5;
+      if (isWater(sx, sz)) wet++; else dry++;
+    }
+  }
+  return wet > dry * 1.5;
+}
+
 export function buildLanduse(list, ox, oz, kinds) {
   const mb = new MeshBuilder();
   const color = new THREE.Color();
@@ -44,6 +64,9 @@ export function buildLanduse(list, ox, oz, kinds) {
       ring[i * 2] = flat[i * 2] / 10 + ox;
       ring[i * 2 + 1] = flat[i * 2 + 1] / 10 + oz;
     }
+    // газоны и лес из OSM иногда захватывают реку: зелёные клинья на воде
+    // выглядят как мусор. Долю площади считаем по треугольникам от центра
+    if (hasWaterMask() && mostlyWater(ring)) continue;
     color.setHex(style[0]);
     polygonInto(mb, ring, style[1], color);
   }

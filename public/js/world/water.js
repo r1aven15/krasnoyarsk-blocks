@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MeshBuilder, polygonInto, displaceToTerrain } from './gfx.js';
+import { MeshBuilder, polygonInto, displaceToTerrain, refineForTerrain } from './gfx.js';
 import { makeWaterMaterial } from '../core/materials.js';
 import { WATER_LEVEL } from '../core/geo.js';
 import { heightAt } from '../core/terrain.js';
@@ -57,10 +57,14 @@ export function buildWater(data) {
   }
 
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(mb.geometry(), WATER_MAT);
+  // река лежит на рельефе, поэтому полигон сначала дробим: длинные треугольники
+  // режут склон по хорде, и земля прорезает воду клиньями
+  // воды много: даём ей собственный потолок треугольников, иначе дробление
+  // обрывается на середине и земля снова прорезает реку
+  const waterGeo = refineForTerrain(mb.geometry(), 0.2, 12, 60, 140000);
+  displaceToTerrain(waterGeo, 0.35);
+  const mesh = new THREE.Mesh(waterGeo, WATER_MAT);
   mesh.name = 'water';
-  // река лежит на рельефе: DEM даёт настоящую поверхность воды в каждой точке
-  displaceToTerrain(mesh.geometry, 0.12);
   group.add(mesh);
   const walls = new THREE.Mesh(wall.geometry(), WATER_MAT.clone());
   walls.material = new THREE.MeshLambertMaterial({ vertexColors: true });

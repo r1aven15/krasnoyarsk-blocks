@@ -3,6 +3,7 @@ import { mergeGeometries, paint } from './gfx.js';
 import { TREE_KINDS } from './landuse.js';
 import { pointInFlat, rng } from '../core/geo.js';
 import { heightAt } from '../core/terrain.js';
+import { isWater } from '../core/watermask.js';
 
 const SPACING = {
   forest: 13, park: 17, scrub: 12, grass: 27, campus: 32, sport: 45, cemetery: 24,
@@ -56,6 +57,7 @@ export function buildTrees(list, ox, oz, kinds, density = 1) {
         const px = x + (rnd() - 0.5) * spacing * 0.75;
         const pz = z + (rnd() - 0.5) * spacing * 0.75;
         if (!pointInFlat(px, pz, flat, ox, oz)) continue;
+        if (isWater(px, pz)) continue;
         spots.push(px, pz, 0.75 + rnd() * 0.85, Math.floor(rnd() * CROWN_COLORS.length));
         if (spots.length > 4200) break;
       }

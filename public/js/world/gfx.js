@@ -195,8 +195,8 @@ export function paint(geometry, color) {
  * склон хордой и всплывает над дорогами. Режем по самому длинному ребру,
  * пока отклонение от земли в середине не станет меньше допуска.
  */
-export function refineForTerrain(geo, tolerance = 0.04, maxDepth = 10, maxEdge = 60) {
-  const MAX_TRIS = 25000;
+export function refineForTerrain(geo, tolerance = 0.04, maxDepth = 10, maxEdge = 60, maxTris = 25000) {
+  const MAX_TRIS = maxTris;
   const maxEdge2 = maxEdge * maxEdge;
   const pos = geo.attributes.position.array;
   const col = geo.attributes.color.array;

@@ -3,10 +3,17 @@ import { MeshBuilder, stripInto, wallInto, boxInto } from './gfx.js';
 import { makeFlatMaterial } from '../core/materials.js';
 import { WATER_LEVEL } from '../core/geo.js';
 import { heightAt } from '../core/terrain.js';
+import { hasWaterMask, isWater } from '../core/watermask.js';
 
 const FLAT_MAT = makeFlatMaterial();
 // настил чуть выше травы: на склонах газон иначе местами перекрывает асфальт
 const ROAD_LIFT = 0.28;
+// речной мост должен висеть над водой, как Коммунальный, а путепроводу хватает
+// просвета, чтобы под ним проехала машина
+const RIVER_LIFT = 14;
+const OVERPASS_LIFT = 7;
+const RIVER_RAMP = 62;
+const OVERPASS_RAMP = 30;
 
 const ROAD_STYLE = {
   highway: { color: 0x3a3d42, y: 0.060, sidewalk: 4.5 },
@@ -24,6 +31,43 @@ const CONCRETE = new THREE.Color(0x8e8d86);
 const RAIL = new THREE.Color(0x9aa0a4);
 const ARCH = new THREE.Color(0x938f85);
 const ARCH_SHADE = new THREE.Color(0x7b776e);
+
+/** Съезд: наклонный настил от края моста вниз до земли (иначе у моста обрыв). */
+function rampInto(mb, px, pz, dx, dz, half, deck, len, color) {
+  const ex = px + dx * len, ez = pz + dz * len;
+  const gy = heightAt(ex, ez) + ROAD_LIFT;
+  if (deck - gy < 0.4) return;
+  const nx = -dz * half, nz = dx * half;
+  mb.quad(
+    px - nx, deck, pz - nz,
+    ex - nx, gy, ez - nz,
+    ex + nx, gy, ez + nz,
+    px + nx, deck, pz + nz,
+    0, 1, 0, color,
+  );
+}
+
+/**
+ * Берег, к которому мост приходит: шагаем от конца куска по его оси, пока не
+ * выйдем на сушу. Куски одного моста лежат в разных клетках, и без общего
+ * берега у них получаются разные высоты настила — ступенька посреди реки.
+ */
+function shoreOf(pts, n, fromStart) {
+  const i0 = fromStart ? 0 : n - 1;
+  const i1 = fromStart ? 1 : n - 2;
+  if (n < 2) return { x: pts[0], z: pts[1], y: heightAt(pts[0], pts[1]), dry: !isWater(pts[0], pts[1]) };
+  let dx = pts[i0 * 2] - pts[i1 * 2];
+  let dz = pts[i0 * 2 + 1] - pts[i1 * 2 + 1];
+  const l = Math.hypot(dx, dz) || 1;
+  dx /= l; dz /= l;
+  let x = pts[i0 * 2], z = pts[i0 * 2 + 1];
+  for (let s = 0; s < 2400; s += 20) {
+    x += dx * 20;
+    z += dz * 20;
+    if (!isWater(x, z)) return { x, z, y: heightAt(x, z), dry: true };
+  }
+  return { x: pts[i0 * 2], z: pts[i0 * 2 + 1], y: heightAt(x, z), dry: false };
+}
 
 /**
  * Арочный пролёт длинного моста: сплошная надсводная стенка между настилом и
@@ -156,12 +200,33 @@ export function buildRoads(list, ox, oz, names) {
     const half = Math.max(1.0, widthDm / 20);
     const isBridge = (flags & 1) !== 0;
 
+    // мост над водой и путепровод над улицей выглядят по-разному: над рекой
+    // высокая эстакада с быками, над дорогой — низкая, без опор на проезжей части
+    let overWater = false;
+    if (isBridge && hasWaterMask()) {
+      let wet = 0, all = 0;
+      for (let i = 0; i < n; i++) {
+        if (isWater(pts[i * 2], pts[i * 2 + 1])) wet++;
+        all++;
+        if (i < n - 1) {
+          if (isWater((pts[i * 2] + pts[i * 2 + 2]) / 2, (pts[i * 2 + 1] + pts[i * 2 + 3]) / 2)) wet++;
+          all++;
+        }
+      }
+      overWater = wet > all * 0.15;
+    }
+    const lift = isBridge ? (overWater ? RIVER_LIFT : OVERPASS_LIFT) : 0;
+
     // уровень настила моста — по самому высокому берегу
-    const base = isBridge
-      ? Math.max(heightAt(pts[0], pts[1]), heightAt(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]))
-      : 0;
+    let shoreA = null;
+    let shoreB = null;
+    if (isBridge) {
+      shoreA = shoreOf(pts, n, true);
+      shoreB = shoreOf(pts, n, false);
+    }
+    const base = isBridge ? Math.max(shoreA.y, shoreB.y) : 0;
     const target = isBridge ? bm : mb;
-    const deck = isBridge ? base + style.y + ROAD_LIFT : style.y + ROAD_LIFT;
+    const deck = isBridge ? base + style.y + ROAD_LIFT + lift : style.y + ROAD_LIFT;
 
     if (style.sidewalk > 0) {
       stripInto(target, pts, half + style.sidewalk, deck - 0.012, SIDEWALK);
@@ -204,7 +269,7 @@ export function buildRoads(list, ox, oz, names) {
         total += Math.hypot(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]);
       }
       const foot = base + WATER_LEVEL - 3;
-      if (total > 140) {
+      if (overWater && total > 140) {
         // длинный мост через большую воду: арочные пролёты на быках
         const spans = Math.max(2, Math.round(total / 105));
         // вода в городе лежит на рельефе, поэтому низ арки берём по низшей точке трассы
@@ -278,13 +343,32 @@ export function buildRoads(list, ox, oz, names) {
           if (acc > 34) {
             acc = 0;
             const px = (ax + bx) / 2, pz = (az + bz) / 2;
-            const bottom = Math.min(foot, heightAt(px, pz) - 2);
-            boxInto(bm, px, (bottom + deck - 1.7) / 2, pz,
-              3.6, Math.max(1, deck - 1.7 - bottom), 3.6, CONCRETE);
+            const ground = heightAt(px, pz);
+            const bottom = Math.min(foot, ground - 2);
+            if (deck - 1.7 - bottom > 1.5) {
+              boxInto(bm, px, (bottom + deck - 1.7) / 2, pz,
+                3.6, deck - 1.7 - bottom, 3.6, CONCRETE);
+            }
           }
         }
       }
-      bridges.push(bridgeRing(pts, half + 2.5));
+      // съезды только там, где кусок моста упирается в настоящий берег:
+      // посреди реки настил продолжает соседняя клетка
+      const rampLen = overWater ? RIVER_RAMP : OVERPASS_RAMP;
+      if (shoreA.dry) {
+        const sx = pts[0], sz = pts[1];
+        const sdx = sx - pts[2], sdz = sz - pts[3];
+        const sl = Math.hypot(sdx, sdz) || 1;
+        rampInto(bm, sx, sz, sdx / sl, sdz / sl, half + style.sidewalk, deck, rampLen, CONCRETE);
+      }
+      if (shoreB.dry) {
+        const ex = pts[(n - 1) * 2], ez = pts[(n - 1) * 2 + 1];
+        const edx = ex - pts[(n - 2) * 2], edz = ez - pts[(n - 2) * 2 + 1];
+        const el = Math.hypot(edx, edz) || 1;
+        rampInto(bm, ex, ez, edx / el, edz / el, half + style.sidewalk, deck, rampLen, CONCRETE);
+      }
+
+      bridges.push({ ring: bridgeRing(pts, half + 2.5), y: deck });
     }
 
     if (nameIdx >= 0) {

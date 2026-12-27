@@ -111,7 +111,9 @@ export class Player {
   }
 
   _groundHeight() {
-    return heightAt(this.pos.x, this.pos.z);
+    // на мосту стоим на настиле, иначе — на земле по рельефу
+    const deck = this.world.bridgeDeckAt(this.pos.x, this.pos.z);
+    return deck === null ? heightAt(this.pos.x, this.pos.z) : deck;
   }
 
   update(dt) {

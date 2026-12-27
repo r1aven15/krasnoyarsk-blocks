@@ -90,7 +90,8 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     // пятна рукотворных моделей (часовня, колесо обозрения) рисуют свои модули
     const ccx = (minx + maxx) / 2;
     const ccz = (minz + maxz) / 2;
-    if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 12) continue;
+    // вся площадка часовни с лестницей: коробка из OSM тут лишняя
+    if (Math.hypot(ccx - CHAPEL.x, ccz - CHAPEL.z) < 17) continue;
     if (Math.hypot(ccx - WHEEL.x, ccz - WHEEL.z) < 24) continue;
     if (Math.hypot(ccx - BKZ.x, ccz - BKZ.z) < 62) continue;
     if (Math.hypot(ccx - ARENA.x, ccz - ARENA.z) < 95) continue;

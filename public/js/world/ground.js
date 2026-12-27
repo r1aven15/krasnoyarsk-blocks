@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CELL } from '../core/geo.js';
 import { heightAt, hasTerrain, slopeAt } from '../core/terrain.js';
 import { env } from '../core/materials.js';
+import { isWater } from '../core/watermask.js';
 
 const GROUND_STEP = 40;
 const FAR_STEP = 400;
@@ -97,8 +98,11 @@ export function buildCellGround(cx, cz) {
       const k = j * (n + 1) + i;
       const x = ox + i * GROUND_STEP;
       const z = oz + j * GROUND_STEP;
+      // под водой землю топим: DEM шумит в русле, и без этого берег
+      // прорезает поверхность реки зелёными клиньями
+      const h = heightAt(x, z);
       pos[k * 3] = x;
-      pos[k * 3 + 1] = heightAt(x, z);
+      pos[k * 3 + 1] = isWater(x, z) ? h - 3 : h;
       pos[k * 3 + 2] = z;
       const nn = normalAt(x, z, GROUND_STEP);
       nrm[k * 3] = nn[0];

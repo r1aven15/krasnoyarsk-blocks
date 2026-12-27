@@ -3,6 +3,7 @@ import { CELL, cellKey, cellOf, pointInRing, distToSegment } from '../core/geo.j
 import { fetchJSON } from '../core/net.js';
 import { buildCell } from './cell.js';
 import { buildWater } from './water.js';
+import { setWaterMask } from '../core/watermask.js';
 import { Landmarks } from './landmarks.js';
 import { buildRoevRuchei } from './roev.js';
 import { buildBkz } from './bkz.js';
@@ -45,6 +46,7 @@ export class World {
     onProgress(0.25, 'карта города');
     const waterData = await fetchJSON('data/water.json');
     this.water = buildWater(waterData);
+    setWaterMask((x, z) => this.water.mask.isWater(x, z));
     this.scene.add(this.water.group);
     onProgress(0.5, 'Енисей и набережные');
     this.farGround = new FarTerrain(this.scene);
@@ -182,12 +184,27 @@ export class World {
       for (let j = -1; j <= 1; j++) {
         const cell = this.cells.get(cellKey(cx + i, cz + j));
         if (!cell) continue;
-        for (const ring of cell.bridges) {
-          if (pointInRing(x, z, ring)) return true;
+        for (const bridge of cell.bridges) {
+          if (pointInRing(x, z, bridge.ring)) return true;
         }
       }
     }
     return false;
+  }
+
+  /** Высота настила моста под точкой или null, если под нами земля. */
+  bridgeDeckAt(x, z) {
+    const [cx, cz] = cellOf(x, z);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const cell = this.cells.get(cellKey(cx + i, cz + j));
+        if (!cell) continue;
+        for (const bridge of cell.bridges) {
+          if (pointInRing(x, z, bridge.ring)) return bridge.y;
+        }
+      }
+    }
+    return null;
   }
 
   nearestStreet(x, z, maxDist = 40) {
