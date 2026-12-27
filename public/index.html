@@ -48,9 +48,16 @@
   </div>
   <div class="hud-bc" id="hintbar">
     <kbd>W A S D</kbd> идти · <kbd>Shift</kbd> бежать · <kbd>Space</kbd> прыжок ·
-    <kbd>F</kbd> полёт · <kbd>M</kbd> карта · <kbd>T</kbd> телепорт · <kbd>H</kbd> помощь
+    <kbd>F</kbd> полёт · <kbd>M</kbd> карта · <kbd>T</kbd> телепорт ·
+    <kbd>G</kbd> я здесь · <kbd>K</kbd> спутник · <kbd>H</kbd> помощь
   </div>
   <div class="crosshair"></div>
+  <button id="satbtn" class="gps-btn sat-btn hidden" type="button" title="Спутниковая подложка (K)" aria-label="Спутниковая подложка">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="6.6" width="17.2" height="11.6" rx="1.6"/><path d="M7.4 6.6v11.6M3.4 12.2h17.2"/></svg>
+  </button>
+  <button id="gpsbtn" class="gps-btn hidden" type="button" title="Найти меня (G)" aria-label="Найти меня на карте">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v3M12 18.6v3M2.4 12h3M18.6 12h3"/></svg>
+  </button>
 </div>
 
 <div id="touch" class="hidden"></div>
@@ -139,6 +146,8 @@
       <div><kbd>колесо</kbd><span>скорость в полёте</span></div>
       <div><kbd>M</kbd><span>карта города</span></div>
       <div><kbd>T</kbd><span>телепорт</span></div>
+      <div><kbd>G</kbd><span>найти меня по GPS</span></div>
+      <div><kbd>K</kbd><span>спутниковая подложка</span></div>
       <div><kbd>[</kbd><kbd>]</kbd><span>время суток</span></div>
       <div><kbd>P</kbd><span>пауза времени</span></div>
       <div><kbd>L</kbd><span>подписи объектов</span></div>
@@ -146,11 +155,14 @@
       <div><kbd>Esc</kbd><span>пауза</span></div>
     </div>
     <p class="muted small">Мир собран из данных OpenStreetMap: контуры домов, высоты, улицы,
-      река и острова — на своих реальных местах. Масштаб 1:1, 1 единица = 1 метр.</p>
+      река и острова — на своих реальных местах. Масштаб 1:1, 1 единица = 1 метр.
+      Спутниковая подложка — © Esri, Maxar, Earthstar Geographics, GIS User Community.</p>
     <div class="touch-help">
       <b>С телефона</b>
-      <span>джойстик в левой части экрана — идти · свайп по экрану — осмотреться ·
-        кнопки справа — бег, прыжок, полёт · кнопки сверху — меню, карта, телепорт</span>
+      <span>джойстик в левой части экрана — идти (дальше от центра — бег) · свайп по
+        экрану — осмотреться · кнопки справа — бег, прыжок, полёт · кнопки сверху —
+        меню, карта, телепорт · прицел сверху — «я здесь» по GPS · рядом —
+        спутниковая подложка</span>
     </div>
     <button class="close" data-close="help">Закрыть</button>
   </div>

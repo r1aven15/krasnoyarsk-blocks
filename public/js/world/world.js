@@ -11,6 +11,7 @@ import { buildBigBen, BIGBEN } from './bigben.js';
 import { buildYarygin } from './yarygin.js';
 import { buildPredmost } from './predmost.js';
 import { FarTerrain } from './ground.js';
+import { SatelliteGround, PAINTED_GROUND } from './satellite.js';
 import { heightAt } from '../core/terrain.js';
 
 function rectDist(px, pz, cx, cz) {
@@ -50,6 +51,7 @@ export class World {
     this.scene.add(this.water.group);
     onProgress(0.5, 'Енисей и набережные');
     this.farGround = new FarTerrain(this.scene);
+    this.satellite = new SatelliteGround(this.scene, { low: !!this.opts.lowRes });
     const lm = await fetchJSON('data/landmarks.json');
     this.landmarks = new Landmarks(this.scene, lm, meta.poiKinds);
     this.scene.add(buildRoevRuchei());
@@ -88,6 +90,7 @@ export class World {
         const data = await fetchJSON(`data/cells/${key}.json`);
         const cell = buildCell(data, cx, cz, this.meta, this.opts);
         this.scene.add(cell.group);
+        this.satellite?.attach(cx, cz);
         this.cells.set(key, { cx, cz, ...cell });
         this.stats.loaded = this.cells.size;
         this.stats.buildings += (data.b || []).length;
@@ -129,6 +132,7 @@ export class World {
     for (const [key, cell] of this.cells) {
       if (this.loading.has(key)) continue;
       if (rectDist(px, pz, cell.cx, cell.cz) > radius + 900) {
+        this.satellite?.detach(cell.cx, cell.cz);
         this.scene.remove(cell.group);
         cell.dispose();
         this.cells.delete(key);
@@ -190,6 +194,17 @@ export class World {
       }
     }
     return false;
+  }
+
+  /** Гибрид: снимок земли вместо нарисованных травы, газонов и дворов. */
+  setSatellite(on) {
+    this.opts.satellite = !!on;
+    for (const cell of this.cells.values()) {
+      for (const child of cell.group.children) {
+        if (PAINTED_GROUND.has(child.name)) child.visible = !on;
+      }
+    }
+    this.satellite?.setEnabled(on, this.cells.values());
   }
 
   /** Высота настила моста под точкой или null, если под нами земля. */

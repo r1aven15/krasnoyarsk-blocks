@@ -14,6 +14,7 @@ import { buildHorizon } from './world/horizon.js';
 import { loadTerrain, heightAt } from './core/terrain.js';
 import { Search } from './ui/search.js';
 import { computeRoute, makeRouteMesh } from './world/route.js';
+import { Gps, inCity } from './ui/gps.js';
 import { Traffic } from './world/cars.js';
 
 const errlog = document.getElementById('errlog');
@@ -52,6 +53,7 @@ const world = new World(scene, {
   radius: radiusBase,
   trees: IS_TOUCH ? 60 : 85,
   lamps: true,
+  lowRes: IS_TOUCH,
 });
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -77,6 +79,8 @@ let search = null;
 let traffic = null;
 let routeMesh = null;
 let toastTimer = 0;
+let gps = null;
+let satelliteOn = false;
 
 function toast(text, ms = 2600) {
   const el = document.getElementById('toast');
@@ -124,6 +128,8 @@ async function boot() {
     search.clear();
   };
   search.onRoute = (item) => routeTo(item);
+  setupGps();
+  setupSatellite();
 
   ui.setProgress(0.99, 'готово');
   ui.ready({ cells: world.cells.size, buildings: world.stats.buildings });
@@ -140,6 +146,8 @@ async function boot() {
       'Совет: кнопка «карта» показывает весь город, тап по ней — телепорт',
       'Совет: «полёт» поднимает над городом, кнопка «вниз» опускает',
       'Совет: масштаб 1:1 — расстояния и ширина улиц настоящие',
+      'Совет: кнопка со спутником (K) включает фото земли под городом',
+      'Совет: кнопка-прицел (G) находит вас по GPS и переносит на место',
     ];
     ui.el.tip.innerHTML = ui.tips[0];
   }
@@ -270,6 +278,86 @@ async function routeTo(item) {
   }
 }
 
+/**
+ * «Где я»: спрашиваем у телефона координаты, ставим синюю точку на обе карты и,
+ * если человек в Красноярске, переносим его туда — дальше маршрут строится от него.
+ */
+/** Гибрид, как в картах: настоящий снимок земли под кубическими домами. */
+function toggleSatellite() {
+  if (!world.satellite) return;
+  satelliteOn = !satelliteOn;
+  world.setSatellite(satelliteOn);
+  document.getElementById('satbtn')?.classList.toggle('on', satelliteOn);
+  toast(
+    satelliteOn
+      ? 'спутник включён: снимок земли © Esri, Maxar, Earthstar Geographics'
+      : 'спутник выключен',
+    4200,
+  );
+}
+
+function setupSatellite() {
+  const btn = document.getElementById('satbtn');
+  if (!btn) return;
+  btn.classList.remove('hidden');
+  btn.addEventListener('click', toggleSatellite);
+}
+
+function setupGps() {
+  const btn = document.getElementById('gpsbtn');
+  if (!btn) return;
+  gps = new Gps({
+    onChange: (fix) => {
+      btn.classList.remove('busy');
+      btn.classList.add('on');
+      if (mapView) mapView.setMe(fix);
+      const d = gps.describe();
+      if (!fix.inCity) toast(`вы вне карты города (${d.coord})`, 4000);
+    },
+    onStatus: (text) => {
+      btn.classList.remove('busy');
+      toast(`геолокация: ${text}`, 3600);
+    },
+  });
+  btn.classList.remove('hidden');
+  btn.addEventListener('click', () => gpsFindMe(true));
+  if (!gps.available) {
+    btn.title = 'браузер не умеет геолокацию';
+    btn.classList.add('busy');
+    return;
+  }
+  if (IS_TOUCH) gps.start();
+}
+
+async function gpsFindMe(moveThere) {
+  if (!gps) return;
+  const btn = document.getElementById('gpsbtn');
+  if (!gps.fix && !gps.error) {
+    btn?.classList.add('busy');
+    toast('ищу ваше место…', 0);
+    gps.start();
+    return;
+  }
+  if (gps.error) {
+    gps.error = null;
+    btn?.classList.add('busy');
+    gps.start();
+    return;
+  }
+  const fix = gps.fix;
+  const d = gps.describe();
+  if (!moveThere) return;
+  if (!inCity(fix.x, fix.z)) {
+    toast(`вы вне собранной карты: ${d.coord}`, 4200);
+    return;
+  }
+  teleport(fix.x, fix.z);
+  const street = world.nearestStreet(player.pos.x, player.pos.z, 120);
+  const acc = d.accuracy > 60 ? `, точность ±${d.accuracy} м` : '';
+  toast(`вы здесь${street ? `: ${street}` : ''}${acc}`, 4200);
+  if (!started) { started = true; ui.enterGame(); player.enabled = true; }
+}
+
 function teleport(x, z) {
   clearRoute();
   const [nx, nz] = findFreeSpot(x, z);
@@ -349,6 +437,12 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'KeyT':
       togglePanel('teleport');
+      break;
+    case 'KeyG':
+      gpsFindMe(true);
+      break;
+    case 'KeyK':
+      toggleSatellite();
       break;
     case 'KeyH':
       togglePanel('help');

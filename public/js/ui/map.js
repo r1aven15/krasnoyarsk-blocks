@@ -19,6 +19,30 @@ export class MapView {
     this.bigOy = 0;
   }
 
+  /** Точка «я здесь» из геолокации: рисуем на обеих картах. */
+  setMe(fix) {
+    this.me = fix && isFinite(fix.x) ? fix : null;
+  }
+
+  _drawMe(ctx, mx, mz, scale, accuracy) {
+    // круг точности и синяя точка, как в обычных картах
+    const r = Math.max(9, (accuracy || 25) / scale);
+    ctx.beginPath();
+    ctx.arc(mx, mz, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(70, 160, 255, 0.18)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 190, 255, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(mx, mz, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#4aa3ff';
+    ctx.strokeStyle = '#eaf4ff';
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+  }
+
   setRoute(path) {
     this.route = path && path.length > 1 ? path : null;
   }
@@ -122,6 +146,20 @@ export class MapView {
     ctx.shadowBlur = 4;
     ctx.fill();
     ctx.restore();
+
+    if (this.me) {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(player.yaw);
+      this._drawMe(
+        ctx,
+        (this.me.x - player.pos.x) / this.map.scale * zoom,
+        (this.me.z - player.pos.z) / this.map.scale * zoom,
+        this.map.scale / zoom,
+        this.me.accuracy,
+      );
+      ctx.restore();
+    }
 
     // рамка-виньетка
     const grad = ctx.createRadialGradient(c, c, size * 0.32, c, c, size * 0.72);
@@ -229,6 +267,11 @@ export class MapView {
     ctx.shadowBlur = 8;
     ctx.fill();
     ctx.restore();
+
+    if (this.me) {
+      const [mx, my] = toScreen(this.me.x, this.me.z);
+      this._drawMe(ctx, mx, my, this.map.scale / s, this.me.accuracy);
+    }
 
     // масштабная линейка
     const metersPerPx = this.map.scale / s;

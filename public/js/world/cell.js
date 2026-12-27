@@ -25,6 +25,8 @@ export function buildCell(data, cx, cz, meta, opts) {
   let segments = [];
 
   const ground = buildCellGround(cx, cz);
+  // в режиме «спутник» крашеную землю прячем: вместо неё ложится снимок
+  ground.visible = !opts.satellite;
   group.add(ground);
   geoms.push(ground.geometry);
 
@@ -33,6 +35,7 @@ export function buildCell(data, cx, cz, meta, opts) {
     if (mesh) {
       mesh.geometry = refineForTerrain(mesh.geometry, 0.15, 10);
       displaceToTerrain(mesh.geometry, 0);
+      mesh.visible = !opts.satellite;
       group.add(mesh);
       geoms.push(mesh.geometry);
     }
@@ -69,12 +72,14 @@ export function buildCell(data, cx, cz, meta, opts) {
   if (data.l && data.l.length) {
     const yards = buildYardProps(data.l, ox, oz, meta.landuseKinds);
     if (yards.solid) {
+      yards.solid.visible = !opts.satellite;
       group.add(yards.solid);
       geoms.push(yards.solid.geometry);
     }
     if (yards.flat) {
       yards.flat.geometry = refineForTerrain(yards.flat.geometry, 0.08);
       displaceToTerrain(yards.flat.geometry, 0);
+      yards.flat.visible = !opts.satellite;
       group.add(yards.flat);
       geoms.push(yards.flat.geometry);
     }

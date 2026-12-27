@@ -268,6 +268,43 @@ input[type="range"] {
   display: none;
 }
 
+/* кнопка «найти меня»: работает и на телефоне, и за клавишей G */
+.gps-btn {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 16;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  color: #cfe6f1;
+  background: rgba(14, 26, 33, 0.78);
+  border: 1px solid rgba(140, 200, 225, 0.28);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.gps-btn svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.gps-btn.on {
+  color: #4aa3ff;
+  border-color: rgba(74, 163, 255, 0.72);
+  box-shadow: 0 0 0 2px rgba(74, 163, 255, 0.16);
+}
+.gps-btn.busy { opacity: 0.55; }
+/* «спутник» стоит рядом с «найти меня» */
+.sat-btn { bottom: calc(72px + env(safe-area-inset-bottom)); }
+
 /* ---------------------------------------------------------------- телефон */
 html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 #view { touch-action: none; }
@@ -305,6 +342,16 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   border-radius: 50%;
   background: radial-gradient(circle at 40% 34%, #a9e6d8, #357f72);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* джойстик виден и без пальца: подсказывает, куда нажимать на телефоне */
+.tc-stick.idle {
+  left: calc(108px + env(safe-area-inset-left));
+  top: auto;
+  bottom: calc(34px + env(safe-area-inset-bottom));
+  margin: 0 0 0 -66px;
+  opacity: 0.5;
+  transition: opacity 0.3s;
 }
 
 .tc-actions {
@@ -416,6 +463,8 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 
 @media (pointer: coarse) {
   #hintbar, .loader .hint, .crosshair { display: none !important; }
+  /* отладка на телефоне съедает пол-экрана: оставляем адрес и время */
+  .hud-tl .dbg { display: none; }
 
   .tc-top { top: calc(8px + env(safe-area-inset-top)); }
   .hud-tl { top: calc(10px + env(safe-area-inset-top)); left: 10px; min-width: 0; max-width: 46vw; padding: 8px 11px; }
@@ -448,6 +497,20 @@ html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   .hud-tl { top: calc(104px + env(safe-area-inset-top)); }
   .hud-bl { top: calc(172px + env(safe-area-inset-top)); }
   .hud-tr { display: none; }
+}
+
+@media (pointer: coarse) {
+  /* справа внизу живут кнопки действий: уводим «найти меня» наверх в центр */
+  .gps-btn {
+    right: auto;
+    bottom: auto;
+    left: calc(50% - 24px);
+    top: calc(8px + env(safe-area-inset-top));
+    transform: translateX(-50%);
+    width: 42px;
+    height: 42px;
+  }
+  .sat-btn { left: calc(50% + 26px); }
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {

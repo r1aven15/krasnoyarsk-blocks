@@ -3,8 +3,6 @@
  * кнопки прыжка, бега, полёта, полного экрана и панелей справа.
  */
 
-import { goFullscreen } from './mobile.js';
-
 export function detectTouch() {
   const forced = new URLSearchParams(location.search).get('touch');
   if (forced === '0') return false;
@@ -15,7 +13,22 @@ export function detectTouch() {
   return !fine && (navigator.maxTouchPoints || 0) > 0;
 }
 
+import { goFullscreen } from './mobile.js';
+
 const LOOK_SPEED = 1.7;
+// палец, ушедший за кольцо джойстика, включает бег: на телефоне это привычнее кнопки
+const RUN_AT = 1.3;
+
+function buzz(ms) {
+  try { navigator.vibrate?.(ms); } catch { /* на iOS вибрации нет */ }
+}
+
+/** Захват указателя не критичен: если палец уже ушёл, браузер бросает исключение. */
+function capture(el, id) {
+  try {
+    el?.setPointerCapture?.(id);
+  } catch { /* указателя уже нет */ }
+}
 const STICK_RADIUS = 58;
 
 function div(className, html) {
@@ -45,12 +58,29 @@ export class TouchControls {
     this.lookX = 0;
     this.lookY = 0;
     this.run = false;
+    this.stickRun = false;
+    this.keepAwake();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.keepAwake();
+    });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+    // тап по кнопке открывает панель, и синтетический click того же тапа
+    // попадает уже в неё (кнопка «Закрыть» под пальцем) — гасим его
+    this.swallowUntil = 0;
+    window.addEventListener('click', (e) => {
+      if (performance.now() < this.swallowUntil) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
 
     this._buildButtons();
     this._bindStick();
     this._bindLook();
 
     player.touchMode = true;
+    this.stick.classList.add('idle');
     this.root.classList.remove('hidden');
     setTimeout(() => this.tip.classList.add('fade'), 6000);
   }
@@ -75,6 +105,11 @@ export class TouchControls {
     this.btnTeleport = this._button('⇱', '', 'teleport', 'small');
     this.btnFull = this._button('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', '', 'fullscreen', 'small');
     this.top.append(this.btnMenu, this.btnMap, this.btnTeleport, this.btnFull);
+    this.btnFull.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (this.blocked()) return;
+      goFullscreen();
+    });
 
     for (const btn of [this.btnRun, this.btnJump, this.btnFly, this.btnDown]) {
       this._bindHold(btn);
@@ -83,14 +118,10 @@ export class TouchControls {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (this.blocked()) return;
+        this.swallowUntil = performance.now() + 400;
         this.onAction(btn.dataset.action);
       });
     }
-    this.btnFull.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (this.blocked()) return;
-      goFullscreen();
-    });
   }
 
   _bindHold(btn) {
@@ -98,10 +129,11 @@ export class TouchControls {
     const press = (e) => {
       e.preventDefault();
       if (this.blocked()) return;
-      btn.setPointerCapture?.(e.pointerId);
+      capture(btn, e.pointerId);
       if (action === 'jump') {
         btn.classList.add('on');
         this.player.virtual.jump = true;
+        buzz(12);
       } else if (action === 'down') {
         btn.classList.add('on');
         this.player.virtual.down = true;
@@ -109,6 +141,7 @@ export class TouchControls {
         this.run = !this.run;
         this.player.virtual.run = this.run;
         btn.classList.toggle('on', this.run);
+        buzz(8);
       } else if (action === 'fly') {
         this.setFlying(!this.player.flying);
       }
@@ -148,8 +181,8 @@ export class TouchControls {
       if (this.blocked() || this.stickPointer !== null) return;
       e.preventDefault();
       this.stickPointer = e.pointerId;
-      zone.setPointerCapture(e.pointerId);
-      this.stick.classList.remove('hidden');
+      capture(zone, e.pointerId);
+      this.stick.classList.remove('hidden', 'idle');
       this.stickOrigin = { x: e.clientX, y: e.clientY };
       place(e.clientX, e.clientY);
       this._moveKnob(0, 0);
@@ -162,18 +195,41 @@ export class TouchControls {
       const len = Math.hypot(dx, dy);
       const k = len > STICK_RADIUS ? STICK_RADIUS / len : 1;
       this._moveKnob(dx * k, dy * k);
-      this.player.virtual.side = (dx * k) / STICK_RADIUS;
-      this.player.virtual.fwd = (-dy * k) / STICK_RADIUS;
+      const side = (dx * k) / STICK_RADIUS;
+      const fwd = (-dy * k) / STICK_RADIUS;
+      this.player.virtual.side = side;
+      this.player.virtual.fwd = fwd;
+      // бег — только если палец ушёл за кольцо джойстика, а не просто до края
+      const pushRun = Math.hypot(dx, dy) / STICK_RADIUS >= RUN_AT;
+      if (pushRun !== this.stickRun) {
+        this.stickRun = pushRun;
+        if (pushRun) buzz(8);
+        this.player.virtual.run = this.run || pushRun;
+        this.btnRun.classList.toggle('on', this.player.virtual.run);
+      }
     });
     const end = (e) => {
       if (e.pointerId !== this.stickPointer) return;
       this.stickPointer = null;
-      this.stick.classList.add('hidden');
+      this.stick.classList.remove('hidden');
+      this.stick.classList.add('idle');
+      this.stick.style.left = '';
+      this.stick.style.top = '';
+      this.stickRun = false;
       this.player.virtual.side = 0;
       this.player.virtual.fwd = 0;
+      this.player.virtual.run = this.run;
+      this.btnRun.classList.toggle('on', this.run);
     };
     zone.addEventListener('pointerup', end);
     zone.addEventListener('pointercancel', end);
+  }
+
+  /** Экран не должен гаснуть, пока человек гуляет: на телефоне это бесит. */
+  async keepAwake() {
+    try {
+      this.wakeLock = await navigator.wakeLock?.request('screen');
+    } catch { /* не поддерживается или запрещено */ }
   }
 
   _moveKnob(dx, dy) {
@@ -189,7 +245,7 @@ export class TouchControls {
       this.lookPointer = e.pointerId;
       this.lookX = e.clientX;
       this.lookY = e.clientY;
-      canvas.setPointerCapture?.(e.pointerId);
+      capture(canvas, e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookPointer) return;
