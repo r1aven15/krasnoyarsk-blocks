@@ -18,6 +18,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.wasm': 'application/wasm',
+  '.pmtiles': 'application/octet-stream',
 };
 
 function safeJoin(base, target) {
@@ -82,6 +83,30 @@ const server = http.createServer((req, res) => {
       res.writeHead(500).end('stat error');
       return;
     }
+    // pmtiles читает один большой файл кусками: без Range локальная карта не работает
+    const range = !found.gzip && req.headers.range && /^bytes=\d*-\d*$/.test(req.headers.range)
+      ? req.headers.range.slice(6).split('-').map((v) => (v === '' ? null : Number(v)))
+      : null;
+    if (range) {
+      const [fromRaw, toRaw] = range;
+      const start = fromRaw === null ? Math.max(0, st.size - (toRaw || 0)) : fromRaw;
+      const end = fromRaw === null || toRaw === null ? st.size - 1 : Math.min(toRaw, st.size - 1);
+      if (start > end || start >= st.size) {
+        res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end();
+        return;
+      }
+      headers['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+      headers['Accept-Ranges'] = 'bytes';
+      headers['Content-Length'] = end - start + 1;
+      res.writeHead(206, headers);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      fs.createReadStream(found.file, { start, end }).pipe(res);
+      return;
+    }
+    headers['Accept-Ranges'] = 'bytes';
     headers['Content-Length'] = st.size;
     res.writeHead(200, headers);
     if (req.method === 'HEAD') {

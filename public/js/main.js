@@ -5,10 +5,11 @@ import { Player } from './player/player.js';
 import { UI, TELEPORTS } from './ui/hud.js';
 import { RequestPanel } from './ui/request.js';
 import { MapView } from './ui/map.js';
+import { VectorMap } from './ui/vectormap.js';
 import { setupMobile, goFullscreen, syncRotateHint } from './ui/mobile.js';
 import { TouchControls, detectTouch } from './ui/touch.js';
 import { fetchJSON } from './core/net.js';
-import { latLonToWorld, insideBox } from './core/geo.js';
+import { latLonToWorld, worldToLatLon, formatCoord, insideBox } from './core/geo.js';
 import { env, sharedUniforms } from './core/materials.js';
 import { updateLamps } from './world/props.js';
 import { buildHorizon } from './world/horizon.js';
@@ -76,6 +77,9 @@ camera.rotation.set(0, -2.2, 0, 'YXZ');
 
 const ui = new UI({ poiKinds: [], map: null, cells: [] });
 let mapView = null;
+let vmap = null;
+let mapMode = 'raster';
+let currentRoute = null;
 let touch = null;
 let started = false;
 let showLabels = true;
@@ -140,6 +144,8 @@ async function boot() {
     lmRes.districts,
     lmRes.poi,
   );
+
+  setupVectorMap(lmRes);
 
   traffic = new Traffic(scene, IS_TOUCH ? 60 : 90);
   search = new Search(world);
@@ -280,7 +286,9 @@ function clearRoute() {
   showRouteChip(null);
   routeStatus('');
   document.getElementById('routebtn')?.classList.remove('on');
+  currentRoute = null;
   if (mapView) mapView.setRoute(null);
+  if (vmap && ui.isOpen('map')) vmap.apply(mapState());
   if (!routeMesh) return;
   scene.remove(routeMesh);
   routeMesh.geometry.dispose();
@@ -341,7 +349,9 @@ async function routeTo(item) {
     clearRoute();
     routeMesh = makeRouteMesh(res.path);
     scene.add(routeMesh);
+    currentRoute = res.path;
     if (mapView) mapView.setRoute(res.path);
+    if (vmap && ui.isOpen('map')) vmap.apply(mapState());
     const km = res.length / 1000;
     const minutes = Math.max(1, Math.round(res.length / 80));
     const distance = km < 1 ? `${Math.round(res.length)} м` : `${km.toFixed(1)} км`;
@@ -546,17 +556,104 @@ function teleport(x, z) {
 }
 
 // ------------------------------------------------------------------ оверлеи
+/**
+ * Векторная карта: тайлы из наших же данных OSM (tools/build_map_tiles.py),
+ * поэтому улицы и дома на карте совпадают с тем, что видно в мире.
+ */
+function setupVectorMap(lmRes) {
+  const POI_KINDS = new Set(['church', 'theatre', 'museum', 'stadium', 'tower', 'rock',
+    'attraction', 'viewpoint', 'mall', 'station', 'university', 'townhall']);
+  const kinds = world.meta.poiKinds || {};
+  const container = document.getElementById('vmap');
+  if (!container) return;
+
+  vmap = new VectorMap(container, {
+    onPick: (lon, lat) => {
+      const [x, z] = latLonToWorld(lat, lon);
+      container.dataset.pick = `${x},${z}`;
+      const text = document.getElementById('vmapchip-text');
+      if (text) text.textContent = formatCoord(x, z);
+      document.getElementById('vmapchip')?.classList.remove('hidden');
+    },
+  });
+  vmap.setLabels({
+    places: (lmRes.districts || []).filter((d) => ['city', 'suburb', 'borough'].includes(d.k)),
+    pois: (lmRes.poi || []).filter((p) => POI_KINDS.has(kinds[p.k])),
+  });
+  if (!vmap.streets) {
+    fetchJSON('data/streets.json').then((list) => { vmap.streets = list; }).catch(() => {});
+  }
+}
+
+function mapState() {
+  const zoom = mapMode === 'vector' ? vmap?.map?.getZoom() : 15;
+  return { x: player.pos.x, z: player.pos.z, yaw: player.yaw, zoom, route: currentRoute };
+}
+
+function setMapMode(mode) {
+  mapMode = mode === 'vector' ? 'vector' : 'raster';
+  const vector = mapMode === 'vector';
+  document.getElementById('mapmode-raster')?.classList.toggle('on', !vector);
+  document.getElementById('mapmode-vector')?.classList.toggle('on', vector);
+  document.getElementById('mapcanvas')?.classList.toggle('hidden', vector);
+  document.querySelector('#map .maplegend')?.classList.toggle('hidden', vector);
+  document.getElementById('vmaphere')?.classList.toggle('hidden', !vector);
+  document.getElementById('vmapchip')?.classList.toggle('hidden', !vector || !document.getElementById('vmap').dataset.pick);
+  const hint = document.getElementById('maphint');
+  if (hint) {
+    hint.innerHTML = vector
+      ? 'зум и панорама · тап ставит точку · <kbd>M</kbd> закрыть'
+      : 'клик по карте — телепорт · <kbd>M</kbd> закрыть';
+  }
+  if (!ui.isOpen('map')) return;
+  if (vector) {
+    vmap?.show(mapState());
+  } else {
+    vmap?.hide();
+    document.getElementById('vmapchip')?.classList.add('hidden');
+    mapView.resizeBig();
+    mapView.drawBig(player);
+  }
+}
+
 function openMap() {
   ui.show('map');
-  mapView.resizeBig();
-  mapView.drawBig(player);
+  // карта в портрете удобнее, чем подсказка «поверните телефон»
+  document.body.classList.add('map-open');
+  if (mapMode === 'vector') {
+    vmap?.show(mapState());
+  } else {
+    mapView.resizeBig();
+    mapView.drawBig(player);
+  }
   player.unlock();
 }
 
 function closeMap() {
   ui.hide('map');
+  document.body.classList.remove('map-open');
+  syncRotateHint();
+  vmap?.hide();
+  vmap?.clearTarget();
+  document.getElementById('vmapchip')?.classList.add('hidden');
   if (started) player.lock();
 }
+
+document.getElementById('mapmode-raster')?.addEventListener('click', () => setMapMode('raster'));
+document.getElementById('mapmode-vector')?.addEventListener('click', () => setMapMode('vector'));
+document.getElementById('vmaphere')?.addEventListener('click', () => {
+  vmap?.apply(mapState());
+});
+
+document.getElementById('vmapgo')?.addEventListener('click', () => {
+  const pick = document.getElementById('vmap')?.dataset.pick;
+  if (!pick) return;
+  const [x, z] = pick.split(',').map(Number);
+  if (!isFinite(x) || !isFinite(z)) return;
+  if (!started) { started = true; ui.enterGame(); player.enabled = true; }
+  teleport(x, z);
+  closeMap();
+});
 
 document.getElementById('mapcanvas').addEventListener('click', (e) => {
   if (!mapView) return;
@@ -601,8 +698,11 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (mapView && ui.isOpen('map')) {
-    mapView.resizeBig();
-    mapView.drawBig(player);
+    if (mapMode === 'vector') vmap?.resize();
+    else {
+      mapView.resizeBig();
+      mapView.drawBig(player);
+    }
   }
 });
 
@@ -768,7 +868,7 @@ function frame(now) {
   if (mapView && started) {
     miniFrame++;
     if (miniFrame % 2 === 0) mapView.drawMini(player);
-    if (ui.isOpen('map')) mapView.drawBig(player);
+    if (ui.isOpen('map') && mapMode === 'raster') mapView.drawBig(player);
   }
 
   renderer.render(scene, camera);
@@ -789,6 +889,11 @@ if (params.has('auto')) {
       }
       if (params.has('yaw')) player.yaw = (Number(params.get('yaw')) * Math.PI) / 180;
       if (params.has('pitch')) player.pitch = (Number(params.get('pitch')) * Math.PI) / 180;
+      if (params.get('map') === 'vector') {
+        // ссылка вида ?map=vector сразу открывает карту улиц
+        setMapMode('vector');
+        setTimeout(() => openMap(), 400);
+      }
       if (mode === 'top') {
         player.flying = true;
         player.pos.set(SPAWN_X, 700, SPAWN_Z);
