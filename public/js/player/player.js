@@ -44,7 +44,10 @@ export class Player {
     document.addEventListener('wheel', this._onWheel, { passive: false });
     document.addEventListener('pointerlockchange', this._onLockChange);
     document.addEventListener('mousedown', (e) => {
-      if (e.button === 0 && this.enabled && !this.locked) this.lock();
+      if (e.button !== 0 || !this.enabled || this.locked) return;
+      // клик по диалогу или карте не должен забирать курсор в pointer lock
+      if (e.target.closest?.('.overlay')) return;
+      this.lock();
     });
   }
 

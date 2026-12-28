@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+{ "imports": { "three": "./vendor/three.module.js", "fflate": "./vendor/fflate.mjs" } }
 </script>
 </head>
 <body>
@@ -210,10 +210,20 @@
 <div id="map" class="overlay hidden">
   <div class="maphead">
     <b>Красноярск</b>
-    <span>клик по карте — телепорт · <kbd>M</kbd> закрыть</span>
+    <div class="mapmodes">
+      <button id="mapmode-raster" class="on" type="button">обзор</button>
+      <button id="mapmode-vector" type="button">улицы</button>
+    </div>
+    <span id="maphint">клик по карте — телепорт · <kbd>M</kbd> закрыть</span>
     <button id="mapclose">Закрыть</button>
   </div>
   <canvas id="mapcanvas"></canvas>
+  <div id="vmap" class="hidden"></div>
+  <button id="vmaphere" class="vmap-here hidden" type="button" title="вернуться к игроку">я</button>
+  <div class="vmap-chip hidden" id="vmapchip">
+    <span id="vmapchip-text">—</span>
+    <button id="vmapgo" type="button">идти</button>
+  </div>
   <div class="maplegend">
     <i class="sw water"></i>Енисей
     <i class="sw green"></i>парки
