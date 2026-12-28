@@ -10,6 +10,7 @@
 import { worldToLatLon, latLonToWorld } from '../core/geo.js';
 
 const PMTILES_URL = new URL('../../map/city.pmtiles', import.meta.url).href;
+const WATER_GEOJSON_URL = new URL('../../map/water.geojson', import.meta.url).href;
 const VENDOR = new URL('../../vendor/', import.meta.url);
 
 const MAJOR = ['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link'];
@@ -59,17 +60,11 @@ function style() {
     name: 'Красноярск',
     sources: {
       city: { type: 'vector', url: `pmtiles://${PMTILES_URL}` },
+      watercity: { type: 'geojson', data: WATER_GEOJSON_URL },
       route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#080d11' } },
-      {
-        id: 'water',
-        type: 'fill',
-        source: 'city',
-        'source-layer': 'water',
-        paint: { 'fill-color': '#11425a' },
-      },
       {
         id: 'landuse',
         type: 'fill',
@@ -93,6 +88,29 @@ function style() {
         paint: {
           'line-color': '#1b4f66',
           'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 15, 3],
+        },
+      },
+      {
+        id: 'water',
+        type: 'fill',
+        source: 'city',
+        'source-layer': 'water',
+        paint: { 'fill-color': '#11425a' },
+      },
+      {
+        id: 'water-city',
+        type: 'fill',
+        source: 'watercity',
+        paint: { 'fill-color': '#11425a' },
+      },
+      {
+        // обводка тем же цветом: закрывает щели на стыках кусков реки
+        id: 'water-city-edge',
+        type: 'line',
+        source: 'watercity',
+        paint: {
+          'line-color': '#11425a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 16, 2.4],
         },
       },
       {
