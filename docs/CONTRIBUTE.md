@@ -96,6 +96,7 @@ git commit && git push                       # Pages обновляется са
 | `kind` | `apartments`, `house`, `industrial`, `civic`, `retail` и другие из `data/meta.json → buildingKinds` |
 | `roof` | `flat`, `gabled`, `hipped`, `pyramidal`, `skillion`, `dome`, `round` |
 | `color`, `roofColor` | цвет фасада и кровли, `#rrggbb` |
+| `tier` | `false` — плоская кровля без верхнего уступа (для длинных панельных домов) |
 
 `op: "remove"` убирает автоматические коробки дома, чтобы вместо них поставить
 свои. Коробки из правок не отъезжают от дороги при сборке — их место задано
