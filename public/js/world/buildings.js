@@ -137,6 +137,8 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     roofColor.multiplyScalar(0.9 + rnd() * 0.2);
     const roofH = Math.max(0.6, Math.min(1.6, h * 0.08));
     const shape = ROOF_SHAPES[entry[4]] || 'flat';
+    // 9-е поле: 1 — плоская кровля без верхнего уступа (правка по фото)
+    const noTier = (entry[8] | 0) & 1;
 
     // крыша-плита чуть меньше коробки: читается как отдельный блок
     boxRotInto(mb, cx, ground + h + roofH / 2, cz, Math.max(1, w - 0.8), roofH, Math.max(1, d - 0.8), cos, sin, roofColor, info);
@@ -186,7 +188,7 @@ export function buildBuildings(list, ox, oz, kinds, colliders) {
     }
 
     // высокие дома получают второй уступ — силуэт становится ступенчатым
-    if (shape === 'flat' && h >= 15 && w > 12 && d > 12) {
+    if (!noTier && shape === 'flat' && h >= 15 && w > 12 && d > 12) {
       const h2 = h + STEP * (1 + Math.floor(rnd() * 3));
       const upper = body.clone().multiplyScalar(1.04);
       boxRotInto(mb, cx, ground + (h + h2) / 2, cz, w * 0.62, h2 - h, d * 0.62, cos, sin, upper, [info[0], h2, ground]);
