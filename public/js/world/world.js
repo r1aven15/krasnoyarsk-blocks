@@ -164,7 +164,6 @@ export class World {
     this._scanTimer += dt;
     if (this._scanTimer > 0.3) {
       this._scanTimer = 0;
-    this.farGround = null;
       this._scan(pos.x, pos.z);
     }
     this._pump();
