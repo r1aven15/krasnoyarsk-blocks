@@ -8,6 +8,7 @@ const SHELL_FILES = [
   './',
   'index.html',
   'css/style.css',
+  'css/fixes.css',
   'manifest.webmanifest',
   'icon-192.png',
   'icon-512.png',

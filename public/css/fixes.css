@@ -1,0 +1,6 @@
+/* небольшой экран с мышью (узкое окно, маленький монитор): окна не должны уходить за край */
+@media (pointer: fine) {
+  .overlay { overflow-y: auto; }
+  .overlay > .dialog, .overlay > .loader { margin: auto; }
+  .overlay > .dialog { max-height: calc(100vh - 16px); overflow-y: auto; }
+}
