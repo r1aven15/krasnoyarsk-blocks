@@ -518,8 +518,10 @@ def apply_overrides(boxes, ops):
             kind_name = "yes"
         if roof_name not in ROOF_KINDS:
             roof_name = "flat"
+        # "tier": false — дом по фото с плоской кровлей, без верхнего уступа
+        no_tier = 1 if op.get("tier") is False else 0
         boxes.append((bx, bz, bw, bd, ang, h, kind_name, sd % 997, roof_name,
-                      facade, roof_color, op.get("address") or (base[11] if base else ""), True))
+                      facade, roof_color, op.get("address") or (base[11] if base else ""), True, no_tier))
         added += 1
 
     return boxes, {"removed": removed, "added": added}
@@ -863,8 +865,11 @@ def main():
             if addr not in addr_list:
                 addr_list.append(addr)
             addr_id = addr_list.index(addr)
-        cell["b"].append([box_spec, dm(h), BUILDING_KINDS.index(kind), sd % 997,
-                          ROOF_KINDS.index(roof), facade, roof_color, addr_id])
+        entry = [box_spec, dm(h), BUILDING_KINDS.index(kind), sd % 997,
+                 ROOF_KINDS.index(roof), facade, roof_color, addr_id]
+        if len(item) > 13 and item[13]:
+            entry.append(1)  # без верхнего уступа (tier: false в правке)
+        cell["b"].append(entry)
 
     for line, group, flags, name, width in roads:
         minx, minz, maxx, maxz = line.bounds
