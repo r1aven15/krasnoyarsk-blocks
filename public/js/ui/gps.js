@@ -4,15 +4,17 @@
  */
 import { latLonToWorld, worldToLatLon } from '../core/geo.js';
 
-// границы собранных данных (data/meta.json → map)
-const AREA = { minX: -13400, maxX: 10710, minZ: -11820, maxZ: 10760 };
+// границы собранных данных: по умолчанию из data/meta.json → map
+// (Красноярск, Сосновоборск и Дивногорск; передаёт main.js)
+const AREA = { minX: -38952, maxX: 32621, minZ: -16963, maxZ: 11306 };
 
-export const inCity = (x, z) => x > AREA.minX && x < AREA.maxX && z > AREA.minZ && z < AREA.maxZ;
+export const inCity = (x, z, area = AREA) => x > area.minX && x < area.maxX && z > area.minZ && z < area.maxZ;
 
 export class Gps {
-  constructor({ onChange = () => {}, onStatus = () => {} } = {}) {
+  constructor({ onChange = () => {}, onStatus = () => {}, area = AREA } = {}) {
     this.onChange = onChange;
     this.onStatus = onStatus;
+    this.area = area;
     this.fix = null;
     this.error = null;
     this.watchId = null;
@@ -33,7 +35,7 @@ export class Gps {
         const { latitude: lat, longitude: lon, accuracy } = pos.coords;
         const [x, z] = latLonToWorld(lat, lon);
         this.error = null;
-        this.fix = { x, z, lat, lon, accuracy, at: pos.timestamp || Date.now(), inCity: inCity(x, z) };
+        this.fix = { x, z, lat, lon, accuracy, at: pos.timestamp || Date.now(), inCity: inCity(x, z, this.area) };
         this.onChange(this.fix);
       },
       (err) => {
