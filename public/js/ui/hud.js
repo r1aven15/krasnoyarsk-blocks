@@ -167,11 +167,13 @@ export class UI {
   }
 
   show(id) {
-    this.el[id].classList.remove('hidden');
+    const el = this.el[id] || document.getElementById(id);
+    if (el) el.classList.remove('hidden');
   }
 
   hide(id) {
-    this.el[id].classList.add('hidden');
+    const el = this.el[id] || document.getElementById(id);
+    if (el) el.classList.add('hidden');
   }
 
   isOpen(id) {
