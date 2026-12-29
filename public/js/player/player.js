@@ -5,6 +5,13 @@ import { heightAt } from '../core/terrain.js';
 const EYE_STAND = 1.72;
 const EYE_CROUCH = 1.05;
 
+/** Фокус в поле ввода: событие клавиатуры принадлежит тексту, а не игре. */
+function isTyping(target) {
+  if (!target || !target.tagName) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
+}
+
 export class Player {
   constructor(camera, world, dom) {
     this.camera = camera;
@@ -88,6 +95,8 @@ export class Player {
   }
 
   _onKeyDown(e) {
+    // в поле ввода клавиши печатают, а не двигают героя: пробел должен вставляться
+    if (isTyping(e.target)) return;
     if (e.code === 'Space') e.preventDefault();
     this.keys.add(e.code);
     if (e.code === 'KeyC') this.crouch = !this.crouch;
