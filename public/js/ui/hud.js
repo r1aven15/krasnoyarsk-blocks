@@ -72,6 +72,7 @@ export class UI {
     this.onMapClose = null;
     this.onMapOpen = null;
     this.onRequest = null;
+    this.onClose = null;
 
     this._buildTeleports();
     this._bind();
@@ -93,7 +94,10 @@ export class UI {
 
   _bind() {
     document.querySelectorAll('[data-close]').forEach((btn) => {
-      btn.addEventListener('click', () => this.hide(btn.dataset.close));
+      btn.addEventListener('click', () => {
+        this.hide(btn.dataset.close);
+        if (this.onClose) this.onClose(btn.dataset.close);
+      });
     });
     $('resume').addEventListener('click', () => {
       this.hide('menu');
