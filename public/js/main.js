@@ -203,6 +203,8 @@ function bindSliders() {
   ui.initSlider('s-trees', world.opts.trees);
   ui.initSlider('s-fov', camera.fov);
   ui.initSlider('s-sens', player.sensitivity * 100);
+  // плотность машин по умолчанию — все 100%; без этого ползунок стоял на 50%, а ехали все
+  ui.initSlider('s-cars', 100);
   ui.initSlider('s-time', sky.speed);
 }
 
@@ -247,6 +249,8 @@ function touchAction(action) {
 }
 
 ui.onResume = () => { player.enabled = true; player.lock(); };
+// «Закрыть» в диалогах возвращает мышь в игру, как и Esc
+ui.onClose = () => { if (started) player.lock(); };
 ui.onTeleport = (x, z, name) => {
   teleport(x, z);
   if (!started) { started = true; ui.enterGame(); player.enabled = true; }
@@ -429,6 +433,7 @@ function setupGps() {
   const btn = document.getElementById('gpsbtn');
   if (!btn) return;
   gps = new Gps({
+    area: world.meta.map,
     onChange: (fix) => {
       clearTimeout(gpsWatchdog);
       btn.classList.remove('busy');
@@ -552,6 +557,7 @@ function teleport(x, z) {
   const [nx, nz] = findFreeSpot(x, z);
   player.setPosition(nx, nz, player.yaw);
   player.flying = false;
+  touch?.syncFlying();
   world.update(player.pos, 0.5);
 }
 
@@ -712,7 +718,8 @@ player.onLockChange = (locked) => {
     return;
   }
   if (!started) return;
-  if (ui.isOpen('map') || ui.isOpen('teleport') || ui.isOpen('settings') || ui.isOpen('help')) return;
+  if (ui.isOpen('map') || ui.isOpen('teleport') || ui.isOpen('route') || ui.isOpen('gps')
+    || ui.isOpen('request') || ui.isOpen('settings') || ui.isOpen('help')) return;
   openMenu();
 };
 
@@ -720,19 +727,33 @@ player.onLockChange = (locked) => {
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const code = e.code;
+  const target = e.target;
+  const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+    || target.tagName === 'SELECT' || target.isContentEditable);
 
   if (code === 'Escape') {
-    for (const id of ['map', 'teleport', 'settings', 'help']) {
+    if (ui.isOpen('map')) {
+      closeMap();
+      return;
+    }
+    for (const id of ['teleport', 'route', 'gps', 'request', 'settings', 'help']) {
       if (ui.isOpen(id)) {
         ui.hide(id);
         if (started) player.lock();
         return;
       }
     }
+    if (ui.isOpen('menu')) {
+      ui.hide('menu');
+      if (started) player.lock();
+      return;
+    }
     if (started && !player.locked) openMenu();
     return;
   }
 
+  // в поле поиска буквы печатают, а не открывают панели (иначе «К» включает маршрут)
+  if (typing) return;
   if (!started) return;
 
   switch (code) {
@@ -746,7 +767,12 @@ window.addEventListener('keydown', (e) => {
       gpsFindMe();
       break;
     case 'KeyR':
-      togglePanel('route');
+      if (ui.isOpen('route')) {
+        ui.hide('route');
+        if (started) player.lock();
+      } else {
+        openRoute();
+      }
       break;
     case 'KeyK':
       toggleSatellite();
@@ -916,8 +942,8 @@ if (params.has('auto')) {
           const dz = t.cz - SPAWN_Z;
           player.yaw = Math.atan2(-dx, -dz);
           player.pitch = -0.25;
-          refBig.position.set(SPAWN_X + dx * 0.4, 15, SPAWN_Z + dz * 0.4);
-          refSmall.position.set(SPAWN_X + dx * 0.4 + 12, 1.5, SPAWN_Z + dz * 0.4);
+          if (refBig) refBig.position.set(SPAWN_X + dx * 0.4, 15, SPAWN_Z + dz * 0.4);
+          if (refSmall) refSmall.position.set(SPAWN_X + dx * 0.4 + 12, 1.5, SPAWN_Z + dz * 0.4);
         }
       }
     }
